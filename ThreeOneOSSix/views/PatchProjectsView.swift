@@ -21,6 +21,7 @@ struct PatchProjectsView: View {
     @Environment(\.appLanguage) private var language
     @EnvironmentObject private var draftCoordinator: PatchDraftCoordinator
     @EnvironmentObject private var store: PatchProjectStore
+    @State private var remoteAddEnabled = true
     @AppStorage(FeatureVisibility.cleanerStorageKey) private var cleanerEnabled = true
     @AppStorage("vip.license.expires_at") private var licenseExpiresAt = 0
     @State private var showCreate = false
@@ -162,6 +163,7 @@ struct PatchProjectsView: View {
             .preferredColorScheme(.dark)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
+                    if remoteAddEnabled {
                     Menu {
                         Button {
                             showCreate = true
@@ -193,6 +195,7 @@ struct PatchProjectsView: View {
                     .tint(Color(red: 0.78, green: 0.48, blue: 1.0))
                     .disabled(store.isBusy || isImportingWallpapers)
                     .accessibilityLabel(language.text("patch.add"))
+                    }
                 }
             }
             .sheet(isPresented: $showImporter) {
@@ -273,6 +276,15 @@ struct PatchProjectsView: View {
                 )
             }
             .onAppear {
+                Task {
+                    if let url = URL(string: "https://api.panelreseller.shop/v1/patches"),
+                       let (data, response) = try? await URLSession.shared.data(from: url),
+                       (response as? HTTPURLResponse)?.statusCode == 200,
+                       let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                       let enabled = object["add_enabled"] as? Bool {
+                        await MainActor.run { remoteAddEnabled = enabled }
+                    }
+                }
                 reloadWallpaperPackages()
                 consumeExternalImport()
 #if targetEnvironment(simulator)

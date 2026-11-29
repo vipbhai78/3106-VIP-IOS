@@ -1,4 +1,5 @@
 import SwiftUI
+import CryptoKit
 
 /// Five independent shortcuts into the existing patch project library.
 /// Each slot stores only a project ID and a display name; package data remains
@@ -20,6 +21,20 @@ struct QuickPatchSlotsView: View {
     @State private var showImporter = false
     @State private var importingSlot: Int?
     @State private var previousProjectIDs = Set<UUID>()
+    @State private var remoteSyncRunning = false
+    @State private var remoteImportName: String?
+    @State private var remoteImportSlot: Int?
+
+    private struct RemotePatchCatalog: Decodable {
+        let add_enabled: Bool
+        let patches: [RemotePatch]
+    }
+    private struct RemotePatch: Decodable {
+        let slot: Int
+        let name: String
+        let download_url: String
+    }
+    private let remoteBaseURL = "https://api.panelreseller.shop" 
 
     private static let storageKey = "vip.quickPatchSlots.v1"
 
@@ -106,14 +121,73 @@ struct QuickPatchSlotsView: View {
             }
         }
         .onChange(of: store.isBusy) { busy in
-            guard !busy, let index = importingSlot else { return }
+            guard !busy else { return }
             store.reload()
-            if let imported = store.items.first(where: { !previousProjectIDs.contains($0.id) && !$0.isLocked }) {
-                slots[index].projectID = imported.id
-                slots[index].isOn = false
-                save()
+            if let index = importingSlot {
+                if let imported = store.items.first(where: { !previousProjectIDs.contains($0.id) && !$0.isLocked }) {
+                    slots[index].projectID = imported.id
+                    slots[index].isOn = false
+                    save()
+                }
+                importingSlot = nil
             }
-            importingSlot = nil
+            if let remoteSlot = remoteImportSlot, let remoteName = remoteImportName {
+                if let imported = store.items.first(where: { $0.project?.name == remoteName && !$0.isLocked }) {
+                    slots[remoteSlot - 1].projectID = imported.id
+                    slots[remoteSlot - 1].title = remoteName
+                    slots[remoteSlot - 1].isOn = false
+                    save()
+                }
+                remoteImportSlot = nil
+                remoteImportName = nil
+            }
+        }
+        .task { await syncRemotePatches() }
+    }
+
+    @MainActor
+    private func syncRemotePatches() async {
+        guard !remoteSyncRunning else { return }
+        remoteSyncRunning = true
+        defer { remoteSyncRunning = false }
+        do {
+            guard let catalogURL = URL(string: remoteBaseURL + "/v1/patches") else { return }
+            var request = URLRequest(url: catalogURL)
+            request.timeoutInterval = 20
+            let (catalogData, response) = try await URLSession.shared.data(for: request)
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else { return }
+            let catalog = try JSONDecoder().decode(RemotePatchCatalog.self, from: catalogData)
+            guard catalog.add_enabled else { return }
+            for remote in catalog.patches where (1...5).contains(remote.slot) {
+                guard let downloadURL = URL(string: remoteBaseURL + remote.download_url) else { continue }
+                let (data, downloadResponse) = try await URLSession.shared.data(from: downloadURL)
+                guard (downloadResponse as? HTTPURLResponse)?.statusCode == 200, !data.isEmpty else { continue }
+                let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+                let digestKey = "vip.remotePatch.digest.\\(remote.slot)"
+                if UserDefaults.standard.string(forKey: digestKey) == digest {
+                    slots[remote.slot - 1].title = remote.name
+                    continue
+                }
+                while store.isBusy { try await Task.sleep(nanoseconds: 250_000_000) }
+                remoteImportSlot = remote.slot
+                remoteImportName = remote.name
+                let before = Set(store.items.map(\.id))
+                guard store.importPackage(data: data) else { continue }
+                while store.isBusy { try await Task.sleep(nanoseconds: 300_000_000) }
+                store.reload()
+                if let imported = store.items.first(where: { $0.project?.name == remote.name && !$0.isLocked }) ??
+                    store.items.first(where: { !before.contains($0.id) && !$0.isLocked }) {
+                    slots[remote.slot - 1].projectID = imported.id
+                    slots[remote.slot - 1].title = remote.name
+                    slots[remote.slot - 1].isOn = false
+                    UserDefaults.standard.set(digest, forKey: digestKey)
+                    save()
+                }
+                remoteImportSlot = nil
+                remoteImportName = nil
+            }
+        } catch {
+            // Keep the existing local patch slots usable when the network is unavailable.
         }
     }
 
