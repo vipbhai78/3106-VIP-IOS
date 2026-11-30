@@ -10,8 +10,7 @@ enum AppSection: Int, CaseIterable, Identifiable {
     case cleaner
     case wallpapers
     case backup
-    case reset = 10
-    case account = 9
+    case account
 
     var id: Int { rawValue }
 }
@@ -28,7 +27,6 @@ extension AppSection {
         case .cleaner: return "tab.cleaner"
         case .wallpapers: return "tab.wallpapers"
         case .backup: return "tab.backup"
-        case .reset: return "Reset"
         case .account: return "account.title"
         }
     }
@@ -44,7 +42,6 @@ extension AppSection {
         case .cleaner: return "sparkles"
         case .wallpapers: return "photo.on.rectangle.angled"
         case .backup: return "externaldrive.badge.timemachine"
-        case .reset: return "arrow.counterclockwise.circle"
         case .account: return "person.crop.circle"
         }
     }
@@ -113,8 +110,10 @@ struct FeatureVisibility: Equatable {
     }
 
     var visibleSections: [AppSection] {
-        // The Reset destination sits between Features and Account.
-        [.home, .reset, .account]
+        // Fixed product shape: 功能 / 文件 / 搜索 / 清理 / 备份. Wallpapers,
+        // repository and patch entry points live inside the feature hub
+        // instead of the tab bar.
+        [.home, .account]
     }
 
     func isVisible(_ section: AppSection) -> Bool {

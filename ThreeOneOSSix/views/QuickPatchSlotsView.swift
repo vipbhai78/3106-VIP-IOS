@@ -24,14 +24,17 @@ struct QuickPatchSlotsView: View {
     @State private var remoteSyncRunning = false
     @State private var remoteImportName: String?
     @State private var remoteImportSlot: Int?
+    @State private var globalLock = false
 
     private struct RemotePatchCatalog: Decodable {
         let add_enabled: Bool
+        let global_lock: Bool
         let patches: [RemotePatch]
     }
     private struct RemotePatch: Decodable {
         let slot: Int
         let name: String
+        let enabled: Bool
         let download_url: String
     }
     private let remoteBaseURL = "https://api.panelreseller.shop"
@@ -157,8 +160,26 @@ struct QuickPatchSlotsView: View {
             let (catalogData, response) = try await URLSession.shared.data(for: request)
             guard (response as? HTTPURLResponse)?.statusCode == 200 else { return }
             let catalog = try JSONDecoder().decode(RemotePatchCatalog.self, from: catalogData)
-            guard catalog.add_enabled else { return }
-            for remote in catalog.patches where (1...5).contains(remote.slot) {
+            globalLock = catalog.global_lock
+
+            // A missing/disabled server slot means the admin removed or disabled it.
+            // Remove the corresponding locally managed package and restore its default label.
+            let activeRemoteSlots = Set(catalog.patches.filter { $0.enabled }.map(\.slot))
+            for slotNumber in 1...5 where !activeRemoteSlots.contains(slotNumber) {
+                let index = slotNumber - 1
+                if UserDefaults.standard.bool(forKey: "vip.remotePatch.managed.\(slotNumber)")
+                    || UserDefaults.standard.string(forKey: "vip.remotePatch.digest.\(slotNumber)") != nil {
+                    if let oldID = slots[index].projectID,
+                       let oldItem = store.items.first(where: { $0.id == oldID }) {
+                        _ = store.deleteRemoteManagedItem(oldItem)
+                    }
+                    slots[index] = QuickPatchSlot(id: slotNumber, title: "Patch \(slotNumber)", projectID: nil, isOn: false)
+                    UserDefaults.standard.removeObject(forKey: "vip.remotePatch.digest.\(slotNumber)")
+                    UserDefaults.standard.set(false, forKey: "vip.remotePatch.managed.\(slotNumber)")
+                }
+            }
+            save()
+            for remote in catalog.patches where remote.enabled && (1...5).contains(remote.slot) {
                 guard let baseURL = URL(string: remoteBaseURL),
                       let downloadURL = URL(string: remote.download_url, relativeTo: baseURL)?.absoluteURL,
                       downloadURL.scheme == baseURL.scheme,
@@ -170,12 +191,14 @@ struct QuickPatchSlotsView: View {
                 guard (downloadResponse as? HTTPURLResponse)?.statusCode == 200, !data.isEmpty else { continue }
                 let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
                 let digestKey = "vip.remotePatch.digest.\(remote.slot)"
-                if UserDefaults.standard.string(forKey: digestKey) == digest {
+                if UserDefaults.standard.string(forKey: digestKey) == digest,
+                   let currentID = slots[remote.slot - 1].projectID,
+                   store.items.contains(where: { $0.id == currentID }) {
                     slots[remote.slot - 1].title = remote.name
+                    UserDefaults.standard.set(true, forKey: "vip.remotePatch.managed.\(remote.slot)")
                     save()
                     continue
                 }
-                while store.isBusy { try await Task.sleep(nanoseconds: 250_000_000) }
                 let before = Set(store.items.map(\.id))
                 remoteImportSlot = remote.slot
                 remoteImportName = remote.name
@@ -190,10 +213,17 @@ struct QuickPatchSlotsView: View {
                     !before.contains($0.id) && $0.project?.name == remote.name && !$0.isLocked
                 }) ?? store.items.first(where: { !before.contains($0.id) && !$0.isLocked }) ??
                     store.items.first(where: { $0.project?.name == remote.name && !$0.isLocked }) {
-                    slots[remote.slot - 1].projectID = imported.id
-                    slots[remote.slot - 1].title = remote.name
-                    slots[remote.slot - 1].isOn = false
+                    let slotIndex = remote.slot - 1
+                    let previousID = slots[slotIndex].projectID
+                    if let previousID, previousID != imported.id,
+                       let previousItem = store.items.first(where: { $0.id == previousID }) {
+                        _ = store.deleteRemoteManagedItem(previousItem)
+                    }
+                    slots[slotIndex].projectID = imported.id
+                    slots[slotIndex].title = remote.name
+                    slots[slotIndex].isOn = false
                     UserDefaults.standard.set(digest, forKey: digestKey)
+                    UserDefaults.standard.set(true, forKey: "vip.remotePatch.managed.\(remote.slot)")
                     save()
                 }
                 remoteImportSlot = nil
@@ -215,19 +245,27 @@ struct QuickPatchSlotsView: View {
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.white)
                         .lineLimit(1)
-                    Button {
-                        editedName = slot.title
-                        editingSlot = index
-                    } label: {
-                        Image(systemName: "pencil")
-                            .font(.caption)
-                            .foregroundStyle(.white.opacity(0.65))
+                    if !globalLock {
+                        Button {
+                            editedName = slot.title
+                            editingSlot = index
+                        } label: {
+                            Image(systemName: "pencil")
+                                .font(.caption)
+                                .foregroundStyle(.white.opacity(0.65))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Rename \\(slot.title)")
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Rename \(slot.title)")
                 }
 
-                Menu {
+                if globalLock {
+                    Text(selected?.project?.name ?? slot.title)
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.72))
+                        .lineLimit(1)
+                } else {
+                    Menu {
                     Button {
                         importingSlot = index
                         showImporter = true
@@ -270,7 +308,8 @@ struct QuickPatchSlotsView: View {
                     .font(.caption)
                     .foregroundStyle(Color(red: 0.78, green: 0.48, blue: 1.0))
                 }
-                .disabled(workingSlot == index)
+                    .disabled(workingSlot == index)
+                }
             }
 
             Spacer(minLength: 4)
