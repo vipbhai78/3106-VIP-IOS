@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import Security
 
 struct ContentView: View {
     @Environment(\.appLanguage) private var language
@@ -114,7 +115,7 @@ struct ContentView: View {
                 sectionContent(section)
                     .tabItem {
                         CompactTabLabel(
-                            title: section == .home ? "Features" : "Account",
+                            title: section == .home ? "Features" : (section == .reset ? "Reset" : "Account"),
                             systemImage: section.systemImage
                         )
                     }
@@ -132,7 +133,7 @@ struct ContentView: View {
                             tabNavigation.select(section.rawValue)
                         }
                     } label: {
-                        Label(section == .home ? "Features" : "Account", systemImage: section.systemImage)
+                        Label(section == .home ? "Features" : (section == .reset ? "Reset" : "Account"), systemImage: section.systemImage)
                             .fontWeight(section.rawValue == tabNavigation.selectedTab ? .semibold : .regular)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .contentShape(Rectangle())
@@ -195,6 +196,8 @@ struct ContentView: View {
             CleanerView(onOpenSettings: openSettings)
         case .backup:
             BackupTabView()
+        case .reset:
+            ResetAppView()
         case .account:
             VexoraAccountView()
         case .wallpapers:
@@ -263,6 +266,130 @@ private struct CompactTabLabel: View {
         Text(title)
     }
 }
+/// Clears only this app's local sandbox and app-owned patch keychain entries.
+/// The stable VIP device identifier is deliberately retained so a local reset
+/// cannot silently change the device bound to a server-side license.
+private enum VexoraAppReset {
+    static func perform() {
+        let defaults = UserDefaults.standard
+        let bundleID = Bundle.main.bundleIdentifier ?? "com.qingtang.3106"
+
+        defaults.removePersistentDomain(forName: bundleID)
+        defaults.set(false, forKey: "vip.demo.authenticated")
+        defaults.set("", forKey: "vip.demo.savedLicenseKey")
+        defaults.set(0, forKey: "vip.license.expires_at")
+        defaults.synchronize()
+
+        // Patch-package encryption keys are app-owned. Keep the separate
+        // vip-license-device-id Keychain item to preserve device binding.
+        let patchKeys: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "com.apple.mobile.MobileHouseArrest.patch-keys"
+        ]
+        SecItemDelete(patchKeys as CFDictionary)
+
+        let fm = FileManager.default
+        if let documents = fm.urls(for: .documentDirectory, in: .userDomainMask).first {
+            removeContents(of: documents, fileManager: fm)
+        }
+        if let library = fm.urls(for: .libraryDirectory, in: .userDomainMask).first,
+           let children = try? fm.contentsOfDirectory(
+                at: library,
+                includingPropertiesForKeys: nil,
+                options: [.skipsHiddenFiles]
+           ) {
+            for child in children where child.lastPathComponent != "Preferences" {
+                try? fm.removeItem(at: child)
+            }
+        }
+        removeContents(of: fm.temporaryDirectory, fileManager: fm)
+
+        URLCache.shared.removeAllCachedResponses()
+        HTTPCookieStorage.shared.cookies?.forEach {
+            HTTPCookieStorage.shared.deleteCookie($0)
+        }
+    }
+
+    private static func removeContents(of directory: URL, fileManager: FileManager) {
+        guard let items = try? fileManager.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: nil,
+            options: [.skipsHiddenFiles]
+        ) else { return }
+        for item in items {
+            try? fileManager.removeItem(at: item)
+        }
+    }
+}
+
+private struct ResetAppView: View {
+    @State private var showingConfirmation = false
+    @State private var didReset = false
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 22) {
+                Spacer()
+                Image(systemName: "arrow.counterclockwise.circle.fill")
+                    .font(.system(size: 72))
+                    .foregroundStyle(Color(red: 0.78, green: 0.48, blue: 1.0))
+                Text("Reset Vexora Pro")
+                    .font(.title2.bold())
+                    .foregroundStyle(.primary)
+                Text("Clear app data, imported patches, local files, cache, preferences and saved license login. After reset, you will need to enter your license key again.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 24)
+
+                VStack(alignment: .leading, spacing: 10) {
+                    Label("Removes local app data and downloaded patches", systemImage: "checkmark.circle")
+                    Label("Clears saved license login and app cache", systemImage: "checkmark.circle")
+                    Label("Keeps your server license and Telegram/VPS data", systemImage: "lock.shield")
+                    Label("Keeps this device's license identity", systemImage: "iphone")
+                    Label("iOS permissions are controlled by iPhone Settings and are not reset", systemImage: "info.circle")
+                }
+                .font(.footnote)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(16)
+                .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14))
+                .padding(.horizontal, 22)
+
+                Button(role: .destructive) {
+                    showingConfirmation = true
+                } label: {
+                    Label("Reset App", systemImage: "trash")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.red)
+                .padding(.horizontal, 22)
+
+                Spacer()
+            }
+            .frame(maxWidth: .infinity)
+            .navigationTitle("Reset")
+            .navigationBarTitleDisplayMode(.inline)
+            .alert("Reset all app data?", isPresented: $showingConfirmation) {
+                Button("Cancel", role: .cancel) {}
+                Button("Reset App", role: .destructive) {
+                    VexoraAppReset.perform()
+                    didReset = true
+                }
+            } message: {
+                Text("This cannot be undone. The app will return to the license key screen. Your server-side license and VPS data will not be deleted.")
+            }
+            .alert("App data cleared", isPresented: $didReset) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text("Re-enter your license key to continue.")
+            }
+        }
+    }
+}
+
 private struct VexoraAccountView: View {
     @EnvironmentObject private var appState: AppState
     @AppStorage("vip.license.expires_at") private var licenseExpiresAt = 0
