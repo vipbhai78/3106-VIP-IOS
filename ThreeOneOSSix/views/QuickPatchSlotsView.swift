@@ -34,7 +34,7 @@ struct QuickPatchSlotsView: View {
         let name: String
         let download_url: String
     }
-    private let remoteBaseURL = "https://api.panelreseller.shop" 
+    private let remoteBaseURL = "https://api.panelreseller.shop"
 
     private static let storageKey = "vip.quickPatchSlots.v1"
 
@@ -159,24 +159,37 @@ struct QuickPatchSlotsView: View {
             let catalog = try JSONDecoder().decode(RemotePatchCatalog.self, from: catalogData)
             guard catalog.add_enabled else { return }
             for remote in catalog.patches where (1...5).contains(remote.slot) {
-                guard let downloadURL = URL(string: remoteBaseURL + remote.download_url) else { continue }
-                let (data, downloadResponse) = try await URLSession.shared.data(from: downloadURL)
+                guard let baseURL = URL(string: remoteBaseURL),
+                      let downloadURL = URL(string: remote.download_url, relativeTo: baseURL)?.absoluteURL,
+                      downloadURL.scheme == baseURL.scheme,
+                      downloadURL.host == baseURL.host,
+                      downloadURL.path.hasPrefix("/v1/patches/") else { continue }
+                var downloadRequest = URLRequest(url: downloadURL)
+                downloadRequest.timeoutInterval = 45
+                let (data, downloadResponse) = try await URLSession.shared.data(for: downloadRequest)
                 guard (downloadResponse as? HTTPURLResponse)?.statusCode == 200, !data.isEmpty else { continue }
                 let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-                let digestKey = "vip.remotePatch.digest.\\(remote.slot)"
+                let digestKey = "vip.remotePatch.digest.\(remote.slot)"
                 if UserDefaults.standard.string(forKey: digestKey) == digest {
                     slots[remote.slot - 1].title = remote.name
+                    save()
                     continue
                 }
                 while store.isBusy { try await Task.sleep(nanoseconds: 250_000_000) }
+                let before = Set(store.items.map(\.id))
                 remoteImportSlot = remote.slot
                 remoteImportName = remote.name
-                let before = Set(store.items.map(\.id))
-                guard store.importPackage(data: data) else { continue }
+                guard store.importPackage(data: data) else {
+                    remoteImportSlot = nil
+                    remoteImportName = nil
+                    continue
+                }
                 while store.isBusy { try await Task.sleep(nanoseconds: 300_000_000) }
                 store.reload()
-                if let imported = store.items.first(where: { $0.project?.name == remote.name && !$0.isLocked }) ??
-                    store.items.first(where: { !before.contains($0.id) && !$0.isLocked }) {
+                if let imported = store.items.first(where: {
+                    !before.contains($0.id) && $0.project?.name == remote.name && !$0.isLocked
+                }) ?? store.items.first(where: { !before.contains($0.id) && !$0.isLocked }) ??
+                    store.items.first(where: { $0.project?.name == remote.name && !$0.isLocked }) {
                     slots[remote.slot - 1].projectID = imported.id
                     slots[remote.slot - 1].title = remote.name
                     slots[remote.slot - 1].isOn = false
