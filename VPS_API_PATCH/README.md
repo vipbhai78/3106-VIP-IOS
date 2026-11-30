@@ -1,33 +1,22 @@
-# VPS API update for 3106
+# VPS API integration note
 
-## App endpoint
-The iOS app now sends license verification requests to:
+The iOS app uses `https://api.panelreseller.shop` for:
+- `GET /health`
+- `GET /v1/app-config?app_version=...`
+- `POST /v1/verify`
+- `GET /v1/patches`
+- `GET /v1/patches/{slot}/download`
 
-`https://api.panelreseller.shop/v1/verify`
+The complete matching backend, Telegram owner Patch Manager, database migrations,
+and deployment script are delivered in the companion `VIP-Telegram-License-Bot`
+ZIP. Deploy that complete bot/backend project to `/root/vip-license-system/`.
 
-The app sends JSON containing `license_key` and `device_id`. It does **not**
-contain the internal API secret. Do not embed `INTERNAL_API_SECRET` in an IPA.
+`api.py` in this folder is kept as a reference copy of the integrated API module.
+Do not copy it alone onto an older backend: it depends on the companion backend's
+`app.db` remote-patch table/functions. Do not overwrite the existing `.env` or
+SQLite database. Use the companion ZIP's `install_vps.sh` after preserving both.
 
-## VPS API file
-`api.py` in this folder is the public mobile verification endpoint intended
-to replace the current FastAPI `api.py` module. It uses the existing `.db`
-functions and existing database; it does not create a new database or change
-the database schema.
-
-Before replacing anything:
-1. Back up the current VPS `api.py`.
-2. Confirm the service's working directory/module path.
-3. Copy this file over the existing API module only. Do not replace `db.py`,
-   `.env`, the SQLite/database file, or the systemd service file.
-4. Restart `vip-license-api`, then check `systemctl status vip-license-api`
-   and `curl https://api.panelreseller.shop/health`.
-
-The existing Nginx reverse proxy must overwrite `X-Real-IP` with `$remote_addr`.
-The in-memory throttle is a basic safeguard; for a multi-worker deployment,
-use a shared rate-limit store or Nginx rate limiting.
-
-## Important
-This source ZIP does not include the VPS backend or its database. The API
-patch must be installed on the VPS separately before app login can succeed.
-The GitHub workflow builds an **unsigned** IPA; it still needs your usual
-signing/resigning process before installation on an iPhone.
+The API must be reverse-proxied by HTTPS at `api.panelreseller.shop` to
+`127.0.0.1:8000`. Configure Nginx to overwrite `X-Real-IP` with `$remote_addr`.
+The iOS source ZIP produces an unsigned IPA and still requires your normal
+signing/resigning process before installation.

@@ -1,8 +1,14 @@
-# Remote Patch Manager client changes
+# Remote Patch Manager client/server contract
 
-The Features screen now checks the configured Vexora API for the global ADD visibility flag.
-Quick Patch slots fetch enabled remote `.3106` packages and import changed packages into the existing PatchProjectLibrary. Existing local enable/restore behavior is retained.
+The iOS app checks `https://api.panelreseller.shop/v1/patches` for the global
+`add_enabled` flag and enabled slots. Each catalog item has `slot`, `name`,
+and a relative `download_url`; the app downloads the password-free `.3106`
+package and imports it into the existing PatchProjectLibrary. Existing local
+enable/restore behavior is retained.
 
-API base URL currently follows the existing app configuration: `https://api.panelreseller.shop`.
-
-Only password-free `.3106` packages should be uploaded. A password-protected package will still invoke the app's existing password flow.
+The matching Telegram owner Patch Manager, catalog/download endpoints, and
+database support are provided in the companion VIP Telegram License Bot ZIP.
+Use that complete backend package; the old standalone API-only patch is not
+sufficient. Upload only password-free `.3106` packages. Password-protected
+packages continue to use the app's existing password flow when imported
+manually, but are not accepted by the remote auto-import workflow.
