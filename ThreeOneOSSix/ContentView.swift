@@ -271,6 +271,12 @@ private struct CompactTabLabel: View {
 /// cannot silently change the device bound to a server-side license.
 private enum VexoraAppReset {
     static func perform() {
+        // Reset sandbox-access tokens and worse_query's shared access-cache
+        // swap before removing app-owned local files. The server-side VIP
+        // device identity is intentionally retained below.
+        let sandboxResetOK = SandboxAccess.hardResetAccessState()
+        log("app-reset: sandbox access reset result=\(sandboxResetOK)")
+
         let defaults = UserDefaults.standard
         let bundleID = Bundle.main.bundleIdentifier ?? "com.qingtang.3106"
 
@@ -336,7 +342,7 @@ private struct ResetAppView: View {
                 Text("Reset Vexora Pro")
                     .font(.title2.bold())
                     .foregroundStyle(.primary)
-                Text("Clear app data, imported patches, local files, cache, preferences and saved license login. After reset, you will need to enter your license key again.")
+                Text("Clear this app’s local data, imported patches, saved login, caches and supported sandbox-access tokens. After reset, enter your license key again. iOS-managed permissions and system sandbox state cannot be reset by an app.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -344,9 +350,9 @@ private struct ResetAppView: View {
 
                 VStack(alignment: .leading, spacing: 10) {
                     Label("Removes local app data and downloaded patches", systemImage: "checkmark.circle")
-                    Label("Clears saved license login and app cache", systemImage: "checkmark.circle")
+                    Label("Clears saved license login, app cache and supported sandbox-access tokens", systemImage: "checkmark.circle")
                     Label("Keeps your server license and Telegram/VPS data", systemImage: "lock.shield")
-                    Label("Keeps this device's license identity", systemImage: "iphone")
+                    Label("Keeps this device's server license identity", systemImage: "iphone")
                     Label("iOS permissions are controlled by iPhone Settings and are not reset", systemImage: "info.circle")
                 }
                 .font(.footnote)

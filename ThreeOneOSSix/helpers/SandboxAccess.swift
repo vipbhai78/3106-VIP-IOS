@@ -243,6 +243,48 @@ enum SandboxAccess {
         return handle
     }
 
+    /// Performs the strongest supported reset of this process' sandbox-access
+    /// state. This does not and cannot revoke iOS-managed permissions or reset
+    /// the system sandbox; it releases this process' grants, repairs the
+    /// worse_query App-Group Caches swap, and invalidates all in-process maps
+    /// so the next real access must obtain a fresh grant.
+    @discardableResult
+    static func hardResetAccessState() -> Bool {
+        probeCacheLock.lock()
+        probeCache = nil
+        probeCacheLock.unlock()
+
+        switch backend {
+        case .worseQuery:
+            // Release every sandbox extension token held by this process first.
+            worse_query_forget_all()
+            // Drop path↔container identity maps before repairing the cache.
+            worse_query_invalidate_caches()
+            let resetOK = worse_query_reset_access_cache()
+            // Recover verifies/heals interrupted swaps. It is intentionally
+            // called even after reset so a partial prior repair is reconciled.
+            let recoveryOK = worse_query_recover()
+            worse_query_forget_all()
+            worse_query_invalidate_caches()
+            probeCacheLock.lock()
+            probeCache = nil
+            probeCacheLock.unlock()
+            let ok = resetOK && recoveryOK
+            log("sandbox: hard access reset \(ok ? "completed" : "incomplete") (reset=\(resetOK), recovery=\(recoveryOK)); fresh grant required")
+            return ok
+        case .kernel:
+            // Kernel exploit state is owned by the exploit/runtime and has no
+            // public revoke/reset primitive in this project.
+            log("sandbox: hard access reset not available for kernel backend; app-owned caches invalidated")
+            return false
+        case .badQuery, .unsupported:
+            // No corresponding public token/cache reset API is exposed for
+            // these backends in this project.
+            log("sandbox: backend \(backend.displayName) has no supported global access-reset API")
+            return false
+        }
+    }
+
     /// Drops every cached worse_query token. Used by the retry path when a
     /// write hits EPERM/EACCES despite a successful grant — a stale token in
     /// the LRU cache is the usual suspect.
