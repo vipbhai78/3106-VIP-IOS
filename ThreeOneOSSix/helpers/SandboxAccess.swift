@@ -209,15 +209,28 @@ enum SandboxAccess {
             var pathC = clean.utf8CString.map { Int8($0) }
             handle = bad_query(&pathC, true, nil, false)
         case .worseQuery:
-            var pathC = clean.utf8CString.map { Int8($0) }
-            // writable=true routes through grant_ex so a read-only token can
-            // no longer fake a successful grant (spec D-03.3/D-04).
-            handle = writable ? worse_query_grant_ex(&pathC, 1) : worse_query_grant(&pathC)
-            // -5 = the App Group's Library/Caches is in a state the swap
-            // cannot start from. Repair once (throttled) and ask again.
+            func requestGrant() -> Int64 {
+                var pathC = clean.utf8CString.map { Int8($0) }
+                // writable=true routes through grant_ex so a read-only token can
+                // no longer fake a successful grant (spec D-03.3/D-04).
+                return writable ? worse_query_grant_ex(&pathC, 1) : worse_query_grant(&pathC)
+            }
+            handle = requestGrant()
+            // -5 means the App Group cache swap cannot start from its current
+            // state. Repair it once (throttled), then request a fresh grant.
             if handle == -5, repairAccessCacheIfNeeded() {
-                pathC = clean.utf8CString.map { Int8($0) }
-                handle = writable ? worse_query_grant_ex(&pathC, 1) : worse_query_grant(&pathC)
+                handle = requestGrant()
+            }
+            // Token failures are often transient on a freshly discovered app
+            // container. Discard the cached token state and retry immediately
+            // once instead of returning a stale failure to every caller.
+            if (-9 ... -5).contains(handle) {
+                log("sandbox: token grant failed code=\(handle); invalidating token cache and retrying path=\(clean)")
+                invalidateWorseQueryCache()
+                handle = requestGrant()
+                if handle == -5, repairAccessCacheIfNeeded() {
+                    handle = requestGrant()
+                }
             }
         case .unsupported:
             handle = -1
@@ -241,6 +254,19 @@ enum SandboxAccess {
             )
         }
         return handle
+    }
+
+    /// Acquires the grant required by a patch write. Kernel-backed devices do
+    /// not use grant handles; both query backends must obtain a valid handle.
+    static func grantForWriteOrThrow(path: String) throws -> Int64? {
+        switch backend {
+        case .kernel:
+            return nil
+        case .badQuery, .worseQuery:
+            return try grantOrThrow(path: path, writable: true)
+        case .unsupported:
+            throw GrantFailure.denied(code: -1, path: path, backend: backend.displayName)
+        }
     }
 
     /// Drops every cached worse_query token. Used by the retry path when a

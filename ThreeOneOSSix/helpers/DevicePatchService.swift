@@ -95,10 +95,11 @@ enum DevicePatchService {
                   ContainerStore.isApplicationContainerPath(path) else {
                 throw PatchPackageError.targetAppUnavailable(bundleID)
             }
-            // Keep the token for the whole transaction; a release before the
-            // copy/restore would revoke it on bad_query.
-            let grant = ContainerStore.grantContainerAccess(path)
-            if grant >= 0 { grants.append(grant) }
+            // Keep the token for the whole transaction; on worse_query the
+            // patch path must hold a write-capable grant, not a read-only token.
+            if let grant = try SandboxAccess.grantForWriteOrThrow(path: path) {
+                grants.append(grant)
+            }
             roots[bundleID] = PatchPathValidator.canonicalFileURL(URL(fileURLWithPath: path, isDirectory: true))
         }
         return try operation(roots)

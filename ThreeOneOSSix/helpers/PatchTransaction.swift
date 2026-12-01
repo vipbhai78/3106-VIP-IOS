@@ -287,10 +287,10 @@ enum PatchTransaction {
             for resolved in resolvedDirectories where !fileManager.fileExists(atPath: resolved.target.path) {
                 // The container-root grant is not always enough to create or
                 // write nested paths; ask for each target's own folder too.
-                let parentGrant = ContainerStore.grantContainerAccess(
-                    resolved.target.deletingLastPathComponent().path
-                )
-                if parentGrant >= 0 { targetGrants.append(parentGrant) }
+                let parentPath = resolved.target.deletingLastPathComponent().path
+                if let parentGrant = try SandboxAccess.grantForWriteOrThrow(path: parentPath) {
+                    targetGrants.append(parentGrant)
+                }
                 try fileManager.createDirectory(
                     at: resolved.target,
                     withIntermediateDirectories: false
@@ -298,10 +298,10 @@ enum PatchTransaction {
             }
             for (index, resolved) in resolvedRules.enumerated() {
                 try beforeWrite?(index)
-                let parentGrant = ContainerStore.grantContainerAccess(
-                    resolved.target.deletingLastPathComponent().path
-                )
-                if parentGrant >= 0 { targetGrants.append(parentGrant) }
+                let parentPath = resolved.target.deletingLastPathComponent().path
+                if let parentGrant = try SandboxAccess.grantForWriteOrThrow(path: parentPath) {
+                    targetGrants.append(parentGrant)
+                }
                 if let backupCenter {
                     try VerifiedFileWriter.write(
                         resolved.rule.replacementData,
@@ -332,6 +332,7 @@ enum PatchTransaction {
                 journalURL: journalURL
             )
         } catch {
+            log("patch: apply write failed: \(String(reflecting: error))")
             do {
                 try restoreRecords(
                     records,
@@ -345,6 +346,7 @@ enum PatchTransaction {
                 try writeJournal(journal, to: journalURL)
             } catch {
                 // Preserve the prepared journal and backups for explicit recovery.
+                log("patch: automatic rollback failed; recovery journal retained: \(String(reflecting: error))")
             }
             throw PatchPackageError.applyFailed
         }
@@ -374,6 +376,7 @@ enum PatchTransaction {
                 changedTargets: try changedTargets(in: resolved, fileManager: fileManager)
             )
         } catch {
+            log("patch: restore inspection failed: \(String(reflecting: error))")
             throw PatchPackageError.restoreFailed
         }
     }
@@ -434,8 +437,10 @@ enum PatchTransaction {
             removeEmptyCreatedDirectories(createdDirectoryURLs, fileManager: fileManager)
         } catch let error as PatchPackageError {
             if case .restoreTargetsChanged = error { throw error }
+            log("patch: restore failed: \(String(reflecting: error))")
             throw PatchPackageError.restoreFailed
         } catch {
+            log("patch: restore failed: \(String(reflecting: error))")
             throw PatchPackageError.restoreFailed
         }
     }
