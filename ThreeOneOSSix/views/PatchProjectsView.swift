@@ -21,7 +21,7 @@ struct PatchProjectsView: View {
     @Environment(\.appLanguage) private var language
     @EnvironmentObject private var draftCoordinator: PatchDraftCoordinator
     @EnvironmentObject private var store: PatchProjectStore
-    @State private var remoteAddEnabled = true
+    @State private var remoteAddEnabled = false
     @AppStorage(FeatureVisibility.cleanerStorageKey) private var cleanerEnabled = true
     @AppStorage("vip.license.expires_at") private var licenseExpiresAt = 0
     @State private var showCreate = false

@@ -451,15 +451,20 @@ enum ContainerStore {
     private static let launchServicesCatalogLock = NSLock()
     private static var launchServicesSnapshotCache: (signature: String, snapshot: LaunchServicesSnapshot?)?
     private static var launchServicesActiveCandidate: LaunchServicesStoreCandidate?
+    private static var launchServicesSnapshotMissAt: Date?
+    private static let launchServicesSnapshotMissRetry: TimeInterval = 60 * 60
+
     private static let launchServicesStorePathKey = "browser.launchServicesStorePath"
     private static let launchServicesStoreMissKey = "browser.launchServicesStoreMissedAt"
+    private static let launchServicesStoreMissRetry: TimeInterval = 24 * 60 * 60
 
-    /// Drops the in-memory snapshot and remembered store path. Call when the
-    /// user explicitly refreshes a screen or access recovery is requested.
+    /// Drops the in-memory snapshot and the "store not found" backoff. Call
+    /// when the user explicitly refreshes a screen.
     static func refreshLaunchServicesSnapshot() {
         launchServicesSnapshotLock.lock()
         launchServicesSnapshotCache = nil
         launchServicesActiveCandidate = nil
+        launchServicesSnapshotMissAt = nil
         launchServicesSnapshotLock.unlock()
 
         launchServicesCatalogLock.lock()
@@ -477,9 +482,18 @@ enum ContainerStore {
         launchServicesSnapshotLock.lock()
         defer { launchServicesSnapshotLock.unlock() }
 
-        // A previous miss is not cached as a timed negative result. Container
-        // metadata and sandbox tokens can become available asynchronously;
-        // each explicit discovery pass must be allowed to search again.
+        let now = Date()
+        if launchServicesSnapshotCache == nil,
+           let missAt = launchServicesSnapshotMissAt,
+           now.timeIntervalSince(missAt) < launchServicesSnapshotMissRetry {
+            return nil
+        }
+        if launchServicesSnapshotCache == nil,
+           let missedAt = UserDefaults.standard.object(forKey: launchServicesStoreMissKey) as? Date,
+           now.timeIntervalSince(missedAt) < launchServicesStoreMissRetry {
+            return nil
+        }
+
         let candidates = launchServicesStoreCandidates()
         guard let newest = candidates.max(by: { left, right in
             if left.modifiedAt != right.modifiedAt {
@@ -489,6 +503,7 @@ enum ContainerStore {
         }) else {
             launchServicesSnapshotCache = nil
             launchServicesActiveCandidate = nil
+            launchServicesSnapshotMissAt = now
             log("browser: LaunchServices store not found")
             return nil
         }
@@ -516,6 +531,7 @@ enum ContainerStore {
         }
 
         launchServicesSnapshotCache = (signature, snapshot)
+        launchServicesSnapshotMissAt = nil
         log("browser: LaunchServices layout=\(snapshot.layoutLabel) containers=\(snapshot.mappedContainerCount) names=\(snapshot.decodedNameCount) bytes=\(data.count)")
         return snapshot
     }
@@ -557,6 +573,11 @@ enum ContainerStore {
         if let remembered = rememberedLaunchServicesStoreCandidate() {
             return [remembered]
         }
+        if let missedAt = UserDefaults.standard.object(forKey: launchServicesStoreMissKey) as? Date,
+           Date().timeIntervalSince(missedAt) < launchServicesStoreMissRetry {
+            return []
+        }
+
         var candidates: [LaunchServicesStoreCandidate] = []
         var visited = Set<String>()
 
@@ -639,7 +660,7 @@ enum ContainerStore {
             UserDefaults.standard.set(best.url.path, forKey: launchServicesStorePathKey)
             UserDefaults.standard.removeObject(forKey: launchServicesStoreMissKey)
         } else {
-            UserDefaults.standard.removeObject(forKey: launchServicesStoreMissKey)
+            UserDefaults.standard.set(Date(), forKey: launchServicesStoreMissKey)
         }
         return candidates
     }
@@ -999,9 +1020,9 @@ enum ContainerStore {
         )
     }
 
-    static func grantContainerAccess(_ containerPath: String, writable: Bool = false) -> Int64 {
+    static func grantContainerAccess(_ containerPath: String) -> Int64 {
         guard requiresSandboxGrant else { return -1 }
-        return SandboxAccess.grant(path: containerPath, writable: writable)
+        return SandboxAccess.grant(path: containerPath)
     }
 
     private static let filesystemContainerCacheLock = NSLock()
@@ -1293,43 +1314,34 @@ enum ContainerStore {
     // MARK: File browsing
 
     static func listFiles(at path: String) -> [FileEntry] {
-        do {
-            let read: () throws -> [FileEntry] = {
-                let fm = FileManager.default
-                let items = try fm.contentsOfDirectory(atPath: path)
-                var entries: [FileEntry] = []
-                for item in items {
-                    if item.hasPrefix(".") { continue }
-                    let full = (path as NSString).appendingPathComponent(item)
-                    var isDir: ObjCBool = false
-                    guard fm.fileExists(atPath: full, isDirectory: &isDir) else { continue }
-                    let attributes = try? fm.attributesOfItem(atPath: full)
-                    let size = isDir.boolValue
-                        ? -1
-                        : (attributes?[.size] as? NSNumber)?.int64Value ?? 0
-                    entries.append(FileEntry(
-                        name: item,
-                        path: full,
-                        isDirectory: isDir.boolValue,
-                        size: size,
-                        modifiedAt: attributes?[.modificationDate] as? Date
-                    ))
-                }
-                return entries.sorted {
-                    if $0.isDirectory != $1.isDirectory { return $0.isDirectory }
-                    return $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
-                }
-            }
-            // Keep the grant alive for the complete directory read. On
-            // worse_query, withGrant invalidates stale tokens and retries once
-            // when the filesystem reports EPERM/EACCES.
-            if requiresSandboxGrant {
-                return try SandboxAccess.withGrant(directory: path, body: read)
-            }
-            return try read()
-        } catch {
-            log("listFiles: FAILED path=\(path) error=\(String(reflecting: error)) errno=\(GrantRetry.errno(of: error))")
+        let fm = FileManager.default
+        guard let items = try? fm.contentsOfDirectory(atPath: path) else {
+            log("listFiles: FAILED for \(path) errno=\(errno)")
             return []
+        }
+        var entries: [FileEntry] = []
+        for item in items {
+            if item.hasPrefix(".") { continue }
+            let full = (path as NSString).appendingPathComponent(item)
+            var isDir: ObjCBool = false
+            guard fm.fileExists(atPath: full, isDirectory: &isDir) else { continue }
+            let attributes = try? fm.attributesOfItem(atPath: full)
+            let size = isDir.boolValue
+                ? -1
+                : (attributes?[.size] as? NSNumber)?.int64Value ?? 0
+            entries.append(
+                FileEntry(
+                    name: item,
+                    path: full,
+                    isDirectory: isDir.boolValue,
+                    size: size,
+                    modifiedAt: attributes?[.modificationDate] as? Date
+                )
+            )
+        }
+        return entries.sorted {
+            if $0.isDirectory != $1.isDirectory { return $0.isDirectory }
+            return $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
         }
     }
 

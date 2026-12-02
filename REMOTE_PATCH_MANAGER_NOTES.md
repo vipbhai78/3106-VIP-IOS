@@ -1,14 +1,9 @@
-# Remote Patch Manager client/server contract
+# Remote Patch Manager — 3 sections / 15 slots
 
-The iOS app checks `https://api.panelreseller.shop/v1/patches` for the global
-`add_enabled` flag and enabled slots. Each catalog item has `slot`, `name`,
-and a relative `download_url`; the app downloads the password-free `.3106`
-package and imports it into the existing PatchProjectLibrary. Existing local
-enable/restore behavior is retained.
+The Telegram owner bot and API expose three remote sections, each with five patch slots. The owner can rename/enable/disable sections; upload/replace/delete each password-free `.3106` package; rename each patch; set its caption/description; and enable/disable individual patches.
 
-The matching Telegram owner Patch Manager, catalog/download endpoints, and
-database support are provided in the companion VIP Telegram License Bot ZIP.
-Use that complete backend package; the old standalone API-only patch is not
-sufficient. Upload only password-free `.3106` packages. Password-protected
-packages continue to use the app's existing password flow when imported
-manually, but are not accepted by the remote auto-import workflow.
+`GET /v1/patches` returns `sections[]`, each with `id`, `name`, `enabled`, and five `patches[]` entries. Patch entries contain `slot`, `name`, `description`, `available`, `enabled`, and `download_url` (null when not downloadable). New downloads use `/v1/patches/{section_id}/{slot}/download`. The legacy five-slot catalog and `/v1/patches/{slot}/download` route remain for older app builds.
+
+Global Mode ON returns `add_enabled: false` and `global_lock: true`, causing the iOS app to hide its ADD/import toolbar. Telegram owner uploads remain available. When Global Mode is OFF, the existing local ADD/import menu can be shown.
+
+The iOS app displays remote section and patch names/captions, with the existing pink-purple theme and per-patch ON/OFF controls. It does not expose upload, import, or rename controls inside the remote patch section UI.

@@ -1,77 +1,175 @@
 import SwiftUI
 import CryptoKit
 
-/// Five independent shortcuts into the existing patch project library.
-/// Each slot stores only a project ID and a display name; package data remains
-/// in PatchProjectLibrary, so importing another package never replaces a slot's file.
-private struct QuickPatchSlot: Codable, Identifiable {
-    var id: Int
-    var title: String
+private struct RemotePatchCatalog: Decodable {
+    let add_enabled: Bool
+    let global_lock: Bool
+    let sections: [RemotePatchSection]
+}
+
+private struct RemotePatchSection: Decodable, Identifiable {
+    let id: Int
+    let name: String
+    let enabled: Bool
+    let patches: [RemotePatchItem]
+}
+
+private struct RemotePatchItem: Decodable, Identifiable {
+    let slot: Int
+    let name: String
+    let description: String
+    let available: Bool
+    let enabled: Bool
+    let download_url: String?
+
+    var id: Int { slot }
+}
+
+private struct RemotePatchLocalState: Codable {
     var projectID: UUID?
     var isOn: Bool
+    var digest: String?
+}
+
+private struct LegacyQuickPatchSlot: Decodable {
+    let id: Int
+    let title: String
+    let projectID: UUID?
+    let isOn: Bool
 }
 
 struct QuickPatchSlotsView: View {
     @EnvironmentObject private var store: PatchProjectStore
-    @State private var slots: [QuickPatchSlot] = Self.loadSlots()
-    @State private var editingSlot: Int?
-    @State private var editedName = ""
-    @State private var workingSlot: Int?
-    @State private var message: String?
-    @State private var showImporter = false
-    @State private var importingSlot: Int?
-    @State private var previousProjectIDs = Set<UUID>()
+    @State private var sections: [RemotePatchSection] = (1...3).map {
+        RemotePatchSection(
+            id: $0,
+            name: "Section \($0)",
+            enabled: true,
+            patches: (1...5).map {
+                RemotePatchItem(
+                    slot: $0,
+                    name: "Patch \($0)",
+                    description: "",
+                    available: false,
+                    enabled: false,
+                    download_url: nil
+                )
+            }
+        )
+    }
+    @State private var assignments: [String: RemotePatchLocalState] = Self.loadAssignments()
+    @State private var globalLock = true
     @State private var remoteSyncRunning = false
-    @State private var remoteImportName: String?
-    @State private var remoteImportSlot: Int?
-    @State private var globalLock = false
+    @State private var syncMessage: String?
 
-    private struct RemotePatchCatalog: Decodable {
-        let add_enabled: Bool
-        let global_lock: Bool
-        let patches: [RemotePatch]
-    }
-    private struct RemotePatch: Decodable {
-        let slot: Int
-        let name: String
-        let enabled: Bool
-        let download_url: String
-    }
     private let remoteBaseURL = "https://api.panelreseller.shop"
+    private static let storageKey = "vip.remotePatch.assignments.v2"
 
-    private static let storageKey = "vip.quickPatchSlots.v1"
-
-    private static func loadSlots() -> [QuickPatchSlot] {
+    private static func loadAssignments() -> [String: RemotePatchLocalState] {
         if let data = UserDefaults.standard.data(forKey: storageKey),
-           let saved = try? JSONDecoder().decode([QuickPatchSlot].self, from: data),
-           saved.count == 5 {
-            return saved
+           let value = try? JSONDecoder().decode([String: RemotePatchLocalState].self, from: data) {
+            return value
         }
-        return (1...5).map {
-            QuickPatchSlot(id: $0, title: "Patch \($0)", projectID: nil, isOn: false)
+
+        // Migrate the previous five-slot local state into Section 1.
+        guard let legacyData = UserDefaults.standard.data(forKey: "vip.quickPatchSlots.v1"),
+              let legacy = try? JSONDecoder().decode([LegacyQuickPatchSlot].self, from: legacyData) else {
+            return [:]
         }
+        var migrated: [String: RemotePatchLocalState] = [:]
+        for slot in legacy where (1...5).contains(slot.id) {
+            let digest = UserDefaults.standard.string(forKey: "vip.remotePatch.digest.\(slot.id)")
+            migrated["1-\(slot.id)"] = RemotePatchLocalState(
+                projectID: slot.projectID,
+                isOn: slot.isOn,
+                digest: digest
+            )
+        }
+        if let data = try? JSONEncoder().encode(migrated) {
+            UserDefaults.standard.set(data, forKey: storageKey)
+        }
+        return migrated
     }
 
-    private func save() {
-        guard let data = try? JSONEncoder().encode(slots) else { return }
+    private func saveAssignments() {
+        guard let data = try? JSONEncoder().encode(assignments) else { return }
         UserDefaults.standard.set(data, forKey: Self.storageKey)
+    }
+
+    private func key(sectionID: Int, slot: Int) -> String {
+        "\(sectionID)-\(slot)"
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("QUICK PATCHES")
+                Text("PATCH SECTIONS")
                     .font(.caption.weight(.bold))
                     .tracking(1.1)
                     .foregroundStyle(.secondary)
                 Spacer()
-                Text("5 SLOTS")
+                Text("3 SECTIONS · 15 SLOTS")
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(.secondary)
             }
 
-            ForEach(slots.indices, id: \.self) { index in
-                slotRow(index)
+            ForEach(sections) { section in
+                NavigationLink {
+                    RemotePatchSectionDetailView(
+                        section: section,
+                        assignments: $assignments,
+                        saveAssignments: saveAssignments,
+                        stateKey: key,
+                        store: store
+                    )
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "square.stack.3d.up.fill")
+                            .font(.title3)
+                            .foregroundStyle(Color(red: 0.78, green: 0.48, blue: 1.0))
+                            .frame(width: 48, height: 48)
+                            .background(Color.purple.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(section.name)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                            Text(section.enabled
+                                 ? "\(section.patches.filter { $0.available && $0.enabled }.count) patches available"
+                                 : "Temporarily unavailable")
+                                .font(.caption)
+                                .foregroundStyle(.white.opacity(0.66))
+                                .lineLimit(1)
+                        }
+
+                        Spacer(minLength: 8)
+
+                        if !section.enabled {
+                            Text("OFF")
+                                .font(.caption2.weight(.bold))
+                                .foregroundStyle(.secondary)
+                        } else {
+                            Text("ONLINE")
+                                .font(.caption2.weight(.bold))
+                                .foregroundStyle(Color.green.opacity(0.9))
+                        }
+
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.white.opacity(0.6))
+                    }
+                    .padding(12)
+                    .background(Color.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 14))
+                }
+                .buttonStyle(.plain)
+                .disabled(remoteSyncRunning && sections.isEmpty)
+            }
+
+            if let syncMessage {
+                Text(syncMessage)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
             }
         }
         .padding(12)
@@ -83,68 +181,6 @@ struct QuickPatchSlotsView: View {
             RoundedRectangle(cornerRadius: 18)
                 .stroke(Color.purple.opacity(0.32), lineWidth: 1)
         )
-        .alert("Rename slot", isPresented: Binding(
-            get: { editingSlot != nil },
-            set: { if !$0 { editingSlot = nil } }
-        )) {
-            TextField("Slot name", text: $editedName)
-            Button("Save") {
-                if let index = editingSlot {
-                    let trimmed = editedName.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !trimmed.isEmpty { slots[index].title = trimmed }
-                    save()
-                }
-                editingSlot = nil
-            }
-            Button("Cancel", role: .cancel) { editingSlot = nil }
-        }
-        .alert("Quick Patch", isPresented: Binding(
-            get: { message != nil },
-            set: { if !$0 { message = nil } }
-        )) {
-            Button("OK", role: .cancel) { message = nil }
-        } message: {
-            Text(message ?? "")
-        }
-        .fileImporter(
-            isPresented: $showImporter,
-            allowedContentTypes: [.data],
-            allowsMultipleSelection: false
-        ) { result in
-            guard let index = importingSlot else { return }
-            switch result {
-            case .success(let urls):
-                guard let url = urls.first else { return }
-                previousProjectIDs = Set(store.items.map(\.id))
-                store.importPackage(at: url)
-                importingSlot = index
-            case .failure(let error):
-                message = error.localizedDescription
-                importingSlot = nil
-            }
-        }
-        .onChange(of: store.isBusy) { busy in
-            guard !busy else { return }
-            store.reload()
-            if let index = importingSlot {
-                if let imported = store.items.first(where: { !previousProjectIDs.contains($0.id) && !$0.isLocked }) {
-                    slots[index].projectID = imported.id
-                    slots[index].isOn = false
-                    save()
-                }
-                importingSlot = nil
-            }
-            if let remoteSlot = remoteImportSlot, let remoteName = remoteImportName {
-                if let imported = store.items.first(where: { $0.project?.name == remoteName && !$0.isLocked }) {
-                    slots[remoteSlot - 1].projectID = imported.id
-                    slots[remoteSlot - 1].title = remoteName
-                    slots[remoteSlot - 1].isOn = false
-                    save()
-                }
-                remoteImportSlot = nil
-                remoteImportName = nil
-            }
-        }
         .task { await syncRemotePatches() }
     }
 
@@ -153,195 +189,220 @@ struct QuickPatchSlotsView: View {
         guard !remoteSyncRunning else { return }
         remoteSyncRunning = true
         defer { remoteSyncRunning = false }
+
         do {
             guard let catalogURL = URL(string: remoteBaseURL + "/v1/patches") else { return }
             var request = URLRequest(url: catalogURL)
             request.timeoutInterval = 20
             let (catalogData, response) = try await URLSession.shared.data(for: request)
-            guard (response as? HTTPURLResponse)?.statusCode == 200 else { return }
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+                syncMessage = "Unable to refresh online patches."
+                return
+            }
             let catalog = try JSONDecoder().decode(RemotePatchCatalog.self, from: catalogData)
+            sections = catalog.sections.sorted { $0.id < $1.id }
             globalLock = catalog.global_lock
+            syncMessage = nil
 
-            // A missing/disabled server slot means the admin removed or disabled it.
-            // Remove the corresponding locally managed package and restore its default label.
-            let activeRemoteSlots = Set(catalog.patches.filter { $0.enabled }.map(\.slot))
-            for slotNumber in 1...5 where !activeRemoteSlots.contains(slotNumber) {
-                let index = slotNumber - 1
-                if UserDefaults.standard.bool(forKey: "vip.remotePatch.managed.\(slotNumber)")
-                    || UserDefaults.standard.string(forKey: "vip.remotePatch.digest.\(slotNumber)") != nil {
-                    if let oldID = slots[index].projectID,
-                       let oldItem = store.items.first(where: { $0.id == oldID }) {
-                        _ = store.deleteRemoteManagedItem(oldItem)
+            for section in catalog.sections {
+                for remote in section.patches where remote.available && remote.enabled {
+                    guard let path = remote.download_url,
+                          let baseURL = URL(string: remoteBaseURL),
+                          let downloadURL = URL(string: path, relativeTo: baseURL)?.absoluteURL,
+                          downloadURL.scheme == baseURL.scheme,
+                          downloadURL.host == baseURL.host,
+                          downloadURL.path.hasPrefix("/v1/patches/") else { continue }
+
+                    var downloadRequest = URLRequest(url: downloadURL)
+                    downloadRequest.timeoutInterval = 45
+                    let (data, downloadResponse) = try await URLSession.shared.data(for: downloadRequest)
+                    guard (downloadResponse as? HTTPURLResponse)?.statusCode == 200, !data.isEmpty else { continue }
+
+                    let stateKey = key(sectionID: section.id, slot: remote.slot)
+                    let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+                    let currentState = assignments[stateKey]
+                    if currentState?.digest == digest,
+                       let projectID = currentState?.projectID,
+                       store.items.contains(where: { $0.id == projectID }) {
+                        continue
                     }
-                    slots[index] = QuickPatchSlot(id: slotNumber, title: "Patch \(slotNumber)", projectID: nil, isOn: false)
-                    UserDefaults.standard.removeObject(forKey: "vip.remotePatch.digest.\(slotNumber)")
-                    UserDefaults.standard.set(false, forKey: "vip.remotePatch.managed.\(slotNumber)")
+
+                    let before = Set(store.items.map(\.id))
+                    guard store.importPackage(data: data) else { continue }
+                    while store.isBusy {
+                        try await Task.sleep(nanoseconds: 250_000_000)
+                    }
+                    store.reload()
+
+                    if let imported = store.items.first(where: {
+                        !before.contains($0.id) && $0.project?.name == remote.name && !$0.isLocked
+                    }) ?? store.items.first(where: { !before.contains($0.id) && !$0.isLocked }) {
+                        if let oldID = currentState?.projectID, oldID != imported.id,
+                           let oldItem = store.items.first(where: { $0.id == oldID }) {
+                            _ = store.deleteRemoteManagedItem(oldItem)
+                        }
+                        assignments[stateKey] = RemotePatchLocalState(
+                            projectID: imported.id,
+                            isOn: false,
+                            digest: digest
+                        )
+                        saveAssignments()
+                    }
                 }
             }
-            save()
-            for remote in catalog.patches where remote.enabled && (1...5).contains(remote.slot) {
-                guard let baseURL = URL(string: remoteBaseURL),
-                      let downloadURL = URL(string: remote.download_url, relativeTo: baseURL)?.absoluteURL,
-                      downloadURL.scheme == baseURL.scheme,
-                      downloadURL.host == baseURL.host,
-                      downloadURL.path.hasPrefix("/v1/patches/") else { continue }
-                var downloadRequest = URLRequest(url: downloadURL)
-                downloadRequest.timeoutInterval = 45
-                let (data, downloadResponse) = try await URLSession.shared.data(for: downloadRequest)
-                guard (downloadResponse as? HTTPURLResponse)?.statusCode == 200, !data.isEmpty else { continue }
-                let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-                let digestKey = "vip.remotePatch.digest.\(remote.slot)"
-                if UserDefaults.standard.string(forKey: digestKey) == digest,
-                   let currentID = slots[remote.slot - 1].projectID,
-                   store.items.contains(where: { $0.id == currentID }) {
-                    slots[remote.slot - 1].title = remote.name
-                    UserDefaults.standard.set(true, forKey: "vip.remotePatch.managed.\(remote.slot)")
-                    save()
-                    continue
-                }
-                let before = Set(store.items.map(\.id))
-                remoteImportSlot = remote.slot
-                remoteImportName = remote.name
-                guard store.importPackage(data: data) else {
-                    remoteImportSlot = nil
-                    remoteImportName = nil
-                    continue
-                }
-                while store.isBusy { try await Task.sleep(nanoseconds: 300_000_000) }
-                store.reload()
-                if let imported = store.items.first(where: {
-                    !before.contains($0.id) && $0.project?.name == remote.name && !$0.isLocked
-                }) ?? store.items.first(where: { !before.contains($0.id) && !$0.isLocked }) ??
-                    store.items.first(where: { $0.project?.name == remote.name && !$0.isLocked }) {
-                    let slotIndex = remote.slot - 1
-                    let previousID = slots[slotIndex].projectID
-                    if let previousID, previousID != imported.id,
-                       let previousItem = store.items.first(where: { $0.id == previousID }) {
-                        _ = store.deleteRemoteManagedItem(previousItem)
+
+            // Remove locally managed projects whose remote slot was deleted.
+            for section in catalog.sections {
+                for remote in section.patches where !remote.available {
+                    let stateKey = key(sectionID: section.id, slot: remote.slot)
+                    if let projectID = assignments[stateKey]?.projectID,
+                       let item = store.items.first(where: { $0.id == projectID }) {
+                        _ = store.deleteRemoteManagedItem(item)
                     }
-                    slots[slotIndex].projectID = imported.id
-                    slots[slotIndex].title = remote.name
-                    slots[slotIndex].isOn = false
-                    UserDefaults.standard.set(digest, forKey: digestKey)
-                    UserDefaults.standard.set(true, forKey: "vip.remotePatch.managed.\(remote.slot)")
-                    save()
+                    assignments.removeValue(forKey: stateKey)
                 }
-                remoteImportSlot = nil
-                remoteImportName = nil
             }
+            saveAssignments()
+            store.reload()
         } catch {
-            // Keep the existing local patch slots usable when the network is unavailable.
+            syncMessage = "Using the last synced patch information."
         }
+    }
+}
+
+private struct RemotePatchSectionDetailView: View {
+    let section: RemotePatchSection
+    @Binding var assignments: [String: RemotePatchLocalState]
+    let saveAssignments: () -> Void
+    let stateKey: (Int, Int) -> String
+    @ObservedObject var store: PatchProjectStore
+
+    @State private var workingKey: String?
+    @State private var message: String?
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 12) {
+                    Image(systemName: "square.stack.3d.up.fill")
+                        .font(.title2)
+                        .foregroundStyle(Color(red: 0.78, green: 0.48, blue: 1.0))
+                        .frame(width: 54, height: 54)
+                        .background(Color.purple.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(section.name)
+                            .font(.headline.weight(.semibold))
+                            .foregroundStyle(.white)
+                        Text(section.enabled ? "\(section.patches.filter { $0.available && $0.enabled }.count) patches available" : "Temporarily unavailable")
+                            .font(.caption)
+                            .foregroundStyle(.white.opacity(0.65))
+                    }
+                    Spacer()
+                    Text(section.enabled ? "ONLINE" : "OFF")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(section.enabled ? Color.green : Color.secondary)
+                }
+                .padding(14)
+                .background(Color(red: 0.075, green: 0.085, blue: 0.15), in: RoundedRectangle(cornerRadius: 16))
+                .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.purple.opacity(0.32), lineWidth: 1))
+
+                VStack(spacing: 10) {
+                    ForEach(section.patches) { patch in
+                        patchRow(patch)
+                    }
+                }
+                .padding(12)
+                .background(Color(red: 0.075, green: 0.085, blue: 0.15), in: RoundedRectangle(cornerRadius: 18))
+                .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color.purple.opacity(0.32), lineWidth: 1))
+
+                if let message {
+                    Text(message)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 4)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+        }
+        .background(Color.black)
+        .navigationTitle(section.name)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                Text(section.name)
+                    .font(.headline)
+                    .foregroundStyle(.white)
+            }
+        }
+        .preferredColorScheme(.dark)
     }
 
     @ViewBuilder
-    private func slotRow(_ index: Int) -> some View {
-        let slot = slots[index]
-        let selected = store.items.first(where: { $0.id == slot.projectID })
-        HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 7) {
-                    Text(slot.title)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                    if !globalLock {
-                        Button {
-                            editedName = slot.title
-                            editingSlot = index
-                        } label: {
-                            Image(systemName: "pencil")
-                                .font(.caption)
-                                .foregroundStyle(.white.opacity(0.65))
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Rename \\(slot.title)")
-                    }
-                }
+    private func patchRow(_ patch: RemotePatchItem) -> some View {
+        let stateKey = stateKey(section.id, patch.slot)
+        let localState = assignments[stateKey]
+        let selected = localState?.projectID.flatMap { id in store.items.first(where: { $0.id == id }) }
+        let isAvailable = section.enabled && patch.available && patch.enabled
 
-                if globalLock {
-                    Text(selected?.project?.name ?? slot.title)
+        HStack(spacing: 10) {
+            Image(systemName: "gamecontroller.fill")
+                .font(.title3)
+                .foregroundStyle(Color(red: 0.78, green: 0.48, blue: 1.0))
+                .frame(width: 42, height: 42)
+                .background(Color.purple.opacity(0.12), in: RoundedRectangle(cornerRadius: 11))
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(patch.name)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(2)
+                if !patch.description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Text(patch.description)
                         .font(.caption)
-                        .foregroundStyle(.white.opacity(0.72))
-                        .lineLimit(1)
-                } else {
-                    Menu {
-                    Button {
-                        importingSlot = index
-                        showImporter = true
-                    } label: {
-                        Label("Import project file…", systemImage: "square.and.arrow.down")
-                    }
-                    if store.items.isEmpty {
-                        Text("Import a project using the + button first")
-                    }
-                    ForEach(store.items) { item in
-                        Button {
-                            guard !item.isLocked else {
-                                message = "Unlock this project before assigning it to a slot."
-                                return
-                            }
-                            slots[index].projectID = item.id
-                            slots[index].isOn = false
-                            save()
-                        } label: {
-                            Label(
-                                item.project?.name ?? "Locked project",
-                                systemImage: slots[index].projectID == item.id
-                                    ? "checkmark.circle.fill" : "shippingbox"
-                            )
-                        }
-                    }
-                    if slot.projectID != nil {
-                        Button("Remove project from slot", role: .destructive) {
-                            slots[index].projectID = nil
-                            slots[index].isOn = false
-                            save()
-                        }
-                    }
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "doc.badge.plus")
-                        Text(selected?.project?.name ?? "Choose imported project")
-                            .lineLimit(1)
-                    }
-                    .font(.caption)
-                    .foregroundStyle(Color(red: 0.78, green: 0.48, blue: 1.0))
-                }
-                    .disabled(workingSlot == index)
+                        .foregroundStyle(.white.opacity(0.68))
+                        .fixedSize(horizontal: false, vertical: true)
+                } else if !patch.available {
+                    Text("Not available")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else if !section.enabled || !patch.enabled {
+                    Text("Temporarily unavailable")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
             }
 
             Spacer(minLength: 4)
 
-            if workingSlot == index {
+            if workingKey == stateKey {
                 ProgressView().tint(.purple)
             } else {
-                Toggle(slot.title, isOn: Binding(
-                    get: { slots[index].isOn },
-                    set: { newValue in setEnabled(newValue, at: index) }
+                Toggle(patch.name, isOn: Binding(
+                    get: { assignments[stateKey]?.isOn ?? false },
+                    set: { setEnabled($0, patch: patch, key: stateKey) }
                 ))
                 .labelsHidden()
                 .tint(.green)
-                .disabled(selected?.project == nil || store.isBusy)
+                .disabled(!isAvailable || selected?.project == nil || store.isBusy)
             }
         }
         .padding(.horizontal, 11)
-        .padding(.vertical, 10)
+        .padding(.vertical, 12)
         .background(Color.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 12))
     }
 
-    private func setEnabled(_ enabled: Bool, at index: Int) {
-        guard workingSlot == nil,
-              let projectID = slots[index].projectID,
+    private func setEnabled(_ enabled: Bool, patch: RemotePatchItem, key: String) {
+        guard workingKey == nil,
+              let projectID = assignments[key]?.projectID,
               let item = store.items.first(where: { $0.id == projectID }),
               let project = item.project,
               !item.isLocked else {
-            message = "Choose an unlocked project for this slot first."
+            message = "This patch is not ready yet. Please try again after it syncs."
             return
         }
 
-        workingSlot = index
+        workingKey = key
         Task.detached(priority: .userInitiated) {
             do {
                 if enabled {
@@ -360,15 +421,21 @@ struct QuickPatchSlotsView: View {
                     try DevicePatchService.restore(receipt: receipt)
                 }
                 await MainActor.run {
-                    slots[index].isOn = enabled
-                    save()
-                    workingSlot = nil
+                    assignments[key] = RemotePatchLocalState(
+                        projectID: projectID,
+                        isOn: enabled,
+                        digest: assignments[key]?.digest
+                    )
+                    saveAssignments()
+                    workingKey = nil
                     store.reload()
                 }
             } catch {
                 await MainActor.run {
-                    workingSlot = nil
-                    slots[index].isOn = !enabled
+                    workingKey = nil
+                    var state = assignments[key] ?? RemotePatchLocalState(projectID: projectID, isOn: false, digest: nil)
+                    state.isOn = !enabled
+                    assignments[key] = state
                     message = error.localizedDescription
                 }
             }
