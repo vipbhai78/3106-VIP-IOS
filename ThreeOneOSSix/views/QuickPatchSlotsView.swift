@@ -1,14 +1,6 @@
 import SwiftUI
 import CryptoKit
 
-private func sectionAccent(_ id: Int) -> Color {
-    switch id {
-    case 1: return Color(red: 0.43, green: 0.31, blue: 0.76) // lavender
-    case 2: return Color(red: 0.30, green: 0.43, blue: 0.72) // muted blue
-    default: return Color(red: 0.24, green: 0.52, blue: 0.50) // soft teal
-    }
-}
-
 private struct RemotePatchCatalog: Decodable {
     let add_enabled: Bool
     let global_lock: Bool
@@ -108,6 +100,14 @@ struct QuickPatchSlotsView: View {
         "\(sectionID)-\(slot)"
     }
 
+    private func sectionAccent(_ id: Int) -> Color {
+        switch id {
+        case 1: return Color(red: 0.78, green: 0.60, blue: 1.0)
+        case 2: return Color(red: 0.62, green: 0.72, blue: 1.0)
+        default: return Color(red: 0.84, green: 0.66, blue: 0.94)
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
@@ -134,9 +134,9 @@ struct QuickPatchSlotsView: View {
                     HStack(spacing: 12) {
                         Image(systemName: "square.stack.3d.up.fill")
                             .font(.title3)
-                            .foregroundStyle(sectionAccent(section.id))
+                            .foregroundStyle(Color(red: 0.78, green: 0.48, blue: 1.0))
                             .frame(width: 48, height: 48)
-                            .background(Color(red: 0.94, green: 0.90, blue: 0.99), in: RoundedRectangle(cornerRadius: 12))
+                            .background(Color.purple.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
 
                         VStack(alignment: .leading, spacing: 4) {
                             Text(section.name)
@@ -147,7 +147,7 @@ struct QuickPatchSlotsView: View {
                                  ? "\(section.patches.filter { $0.available && $0.enabled }.count) patches available"
                                  : "Temporarily unavailable")
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.white.opacity(0.66))
                                 .lineLimit(1)
                         }
 
@@ -165,10 +165,10 @@ struct QuickPatchSlotsView: View {
 
                         Image(systemName: "chevron.right")
                             .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.white.opacity(0.6))
                     }
                     .padding(12)
-                    .background(Color.white, in: RoundedRectangle(cornerRadius: 14))
+                    .background(Color.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 14))
                 }
                 .buttonStyle(.plain)
                 .disabled(remoteSyncRunning && sections.isEmpty)
@@ -183,11 +183,11 @@ struct QuickPatchSlotsView: View {
         .padding(12)
         .background(
             RoundedRectangle(cornerRadius: 18)
-                .fill(Color(red: 0.975, green: 0.968, blue: 0.992))
+                .fill(Color(red: 0.075, green: 0.085, blue: 0.15))
         )
         .overlay(
             RoundedRectangle(cornerRadius: 18)
-                .stroke(Color(red: 0.87, green: 0.82, blue: 0.94), lineWidth: 1)
+                .stroke(Color.purple.opacity(0.32), lineWidth: 1)
         )
         .task { await syncRemotePatches() }
     }
@@ -301,19 +301,25 @@ private struct RemotePatchSectionDetailView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
+                VexoraBrandAnimationView()
+                    .frame(maxWidth: .infinity)
+                    .frame(maxHeight: 154)
+                    .padding(.horizontal, 2)
+                    .padding(.bottom, 2)
+
                 HStack(spacing: 12) {
                     Image(systemName: "square.stack.3d.up.fill")
                         .font(.title2)
-                        .foregroundStyle(sectionAccent(section.id))
+                        .foregroundStyle(Color(red: 0.78, green: 0.48, blue: 1.0))
                         .frame(width: 54, height: 54)
-                        .background(Color(red: 0.94, green: 0.90, blue: 0.99), in: RoundedRectangle(cornerRadius: 14))
+                        .background(Color.purple.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
                     VStack(alignment: .leading, spacing: 4) {
                         Text(section.name)
                             .font(.headline.weight(.semibold))
                             .foregroundStyle(sectionAccent(section.id))
                         Text(section.enabled ? "\(section.patches.filter { $0.available && $0.enabled }.count) patches available" : "Temporarily unavailable")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.white.opacity(0.65))
                     }
                     Spacer()
                     Text(section.enabled ? "ONLINE" : "OFF")
@@ -321,8 +327,8 @@ private struct RemotePatchSectionDetailView: View {
                         .foregroundStyle(section.enabled ? Color.green : Color.secondary)
                 }
                 .padding(14)
-                .background(Color(red: 0.975, green: 0.968, blue: 0.992), in: RoundedRectangle(cornerRadius: 16))
-                .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color(red: 0.87, green: 0.82, blue: 0.94), lineWidth: 1))
+                .background(Color(red: 0.075, green: 0.085, blue: 0.15), in: RoundedRectangle(cornerRadius: 16))
+                .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.purple.opacity(0.32), lineWidth: 1))
 
                 VStack(spacing: 10) {
                     ForEach(section.patches) { patch in
@@ -330,8 +336,8 @@ private struct RemotePatchSectionDetailView: View {
                     }
                 }
                 .padding(12)
-                .background(Color(red: 0.975, green: 0.968, blue: 0.992), in: RoundedRectangle(cornerRadius: 18))
-                .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color(red: 0.87, green: 0.82, blue: 0.94), lineWidth: 1))
+                .background(Color(red: 0.075, green: 0.085, blue: 0.15), in: RoundedRectangle(cornerRadius: 18))
+                .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color.purple.opacity(0.32), lineWidth: 1))
 
                 if let message {
                     Text(message)
@@ -339,24 +345,29 @@ private struct RemotePatchSectionDetailView: View {
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 4)
                 }
- 
-                VexoraBrandAnimationView()
-                    .padding(.top, 8)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
         }
-        .background(Color(red: 0.985, green: 0.98, blue: 0.995))
+        .background(Color.black)
         .navigationTitle(section.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
                 Text(section.name)
                     .font(.headline)
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(.white)
             }
         }
-        .preferredColorScheme(.light)
+        .preferredColorScheme(.dark)
+    }
+
+    private func sectionAccent(_ id: Int) -> Color {
+        switch id {
+        case 1: return Color(red: 0.78, green: 0.60, blue: 1.0)
+        case 2: return Color(red: 0.62, green: 0.72, blue: 1.0)
+        default: return Color(red: 0.84, green: 0.66, blue: 0.94)
+        }
     }
 
     @ViewBuilder
@@ -371,20 +382,17 @@ private struct RemotePatchSectionDetailView: View {
                 .font(.title3)
                 .foregroundStyle(Color(red: 0.78, green: 0.48, blue: 1.0))
                 .frame(width: 42, height: 42)
-                .background(Color(red: 0.94, green: 0.90, blue: 0.99), in: RoundedRectangle(cornerRadius: 11))
+                .background(Color.purple.opacity(0.12), in: RoundedRectangle(cornerRadius: 11))
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(patch.name)
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(.white)
                     .lineLimit(2)
                 if !patch.description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     Text(patch.description)
                         .font(.caption)
-                        .foregroundStyle(Color(red: 0.35, green: 0.27, blue: 0.57))
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 3)
-                        .background(Color(red: 0.95, green: 0.92, blue: 0.99), in: RoundedRectangle(cornerRadius: 6))
+                        .foregroundStyle(Color(red: 0.72, green: 0.66, blue: 0.98))
                         .fixedSize(horizontal: false, vertical: true)
                 } else if !patch.available {
                     Text("Not available")
@@ -407,13 +415,13 @@ private struct RemotePatchSectionDetailView: View {
                     set: { setEnabled($0, patch: patch, key: stateKey) }
                 ))
                 .labelsHidden()
-                .tint(Color(red: 0.48, green: 0.27, blue: 0.82))
+                .tint(.green)
                 .disabled(!isAvailable || selected?.project == nil || store.isBusy)
             }
         }
         .padding(.horizontal, 11)
         .padding(.vertical, 12)
-        .background(Color.white, in: RoundedRectangle(cornerRadius: 12))
+        .background(Color.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 12))
     }
 
     private func setEnabled(_ enabled: Bool, patch: RemotePatchItem, key: String) {
