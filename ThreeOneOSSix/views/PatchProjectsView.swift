@@ -148,15 +148,17 @@ struct PatchProjectsView: View {
                     .padding(.top, 10)
                     .padding(.bottom, 8)
                 }
+                // Keep the hero animation directly under Premium Access and
+                // above the three section cards, matching the requested layout.
+                VexoraBrandAnimationView()
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 18)
+                    .padding(.top, 6)
+                    .padding(.bottom, 4)
                 QuickPatchSlotsView()
                     .environmentObject(store)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 10)
-                VexoraBrandAnimationView()
-                    .frame(maxWidth: .infinity)
-                    .padding(.horizontal, 18)
-                    .padding(.top, 4)
-                    .padding(.bottom, 16)
             }
             .navigationTitle("Features")
             .navigationBarTitleDisplayMode(.inline)
