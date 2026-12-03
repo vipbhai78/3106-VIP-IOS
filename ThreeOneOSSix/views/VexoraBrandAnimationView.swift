@@ -2,67 +2,175 @@ import SwiftUI
 import AVFoundation
 import UIKit
 
-/// Owns one looping player and explicitly starts it only after its media is ready.
-/// This avoids the silent first-frame freeze that can occur when a queue looper is
-/// asked to play before its first item is prepared.
-@MainActor
-private final class VexoraLoopingPlayback: ObservableObject {
-    let player = AVPlayer()
+/// Full-frame, silently looping Vexora animation for the Features screen.
+struct VexoraBrandAnimationView: View {
+    private var videoURL: URL? {
+        Bundle.main.url(forResource: "VexoraProLoop", withExtension: "mp4")
+    }
 
-    private let resourceName: String
-    private var statusObservation: NSKeyValueObservation?
+    var body: some View {
+        Group {
+            if let videoURL {
+                LoopingVideoLayer(url: videoURL)
+            } else {
+                videoUnavailable
+            }
+        }
+        .aspectRatio(16.0 / 9.0, contentMode: .fit)
+        .frame(maxWidth: .infinity)
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .stroke(Color.purple.opacity(0.76), lineWidth: 1)
+                .allowsHitTesting(false)
+        }
+        .shadow(color: .purple.opacity(0.2), radius: 14, y: 4)
+        .accessibilityLabel("Vexora Pro animated cyber cat")
+    }
+
+    private var videoUnavailable: some View {
+        ZStack {
+            Color(red: 0.045, green: 0.02, blue: 0.08)
+            Image(systemName: "play.rectangle.fill")
+                .font(.largeTitle)
+                .foregroundStyle(Color.purple.opacity(0.8))
+        }
+    }
+}
+
+/// Looping animation displayed above the patch controls on every Project page.
+struct VexoraSectionAnimationView: View {
+    private var videoURL: URL? {
+        Bundle.main.url(forResource: "VexoraSectionLoop", withExtension: "mp4")
+    }
+
+    var body: some View {
+        Group {
+            if let videoURL {
+                LoopingVideoLayer(url: videoURL)
+            } else {
+                ZStack {
+                    Color(red: 0.045, green: 0.02, blue: 0.08)
+                    Image(systemName: "play.rectangle.fill")
+                        .font(.largeTitle)
+                        .foregroundStyle(Color.purple.opacity(0.8))
+                }
+            }
+        }
+        // Match the 16:9 asset so the entire frame remains visible on every
+        // iPhone size without zooming or cropping.
+        .aspectRatio(16.0 / 9.0, contentMode: .fit)
+        .frame(maxWidth: .infinity)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .stroke(Color.purple.opacity(0.72), lineWidth: 1)
+                .allowsHitTesting(false)
+        }
+        .shadow(color: .purple.opacity(0.18), radius: 12, y: 3)
+        .accessibilityLabel("Vexora Pro patch animation")
+    }
+}
+
+/// AVPlayerLayer host. Playback starts when the item is ready and loops by
+/// seeking the same item to zero, avoiding an AVQueuePlayer/Looper startup race.
+private struct LoopingVideoLayer: UIViewRepresentable {
+    let url: URL
+
+    func makeUIView(context: Context) -> PlayerContainerView {
+        let view = PlayerContainerView()
+        view.backgroundColor = .black
+        view.playerLayer.videoGravity = .resizeAspect
+        view.configure(url: url)
+        return view
+    }
+
+    func updateUIView(_ uiView: PlayerContainerView, context: Context) {
+        uiView.playerLayer.videoGravity = .resizeAspect
+        uiView.configure(url: url)
+    }
+
+    static func dismantleUIView(_ uiView: PlayerContainerView, coordinator: ()) {
+        uiView.stopPlayback()
+    }
+}
+
+private final class PlayerContainerView: UIView {
+    override class var layerClass: AnyClass { AVPlayerLayer.self }
+
+    var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+
+    private var currentURL: URL?
+    private var player: AVPlayer?
+    private var itemStatusObservation: NSKeyValueObservation?
     private var endObserver: NSObjectProtocol?
-    private var configured = false
 
-    init(resourceName: String) {
-        self.resourceName = resourceName
-        player.isMuted = true
-        player.actionAtItemEnd = .pause
+    func configure(url: URL) {
+        if currentURL == url {
+            // SwiftUI may re-render this representable while the view remains
+            // mounted. Reassert playback instead of creating another player.
+            if player?.timeControlStatus != .playing {
+                player?.playImmediately(atRate: 1.0)
+            }
+            return
+        }
+
+        stopPlayback()
+        currentURL = url
+
+        let item = AVPlayerItem(url: url)
+        let newPlayer = AVPlayer(playerItem: item)
+        newPlayer.isMuted = true
+        newPlayer.automaticallyWaitsToMinimizeStalling = true
+        player = newPlayer
+        playerLayer.player = newPlayer
+        playerLayer.videoGravity = .resizeAspect
+
+        itemStatusObservation = item.observe(\.status, options: [.initial, .new]) { [weak self] observedItem, _ in
+            guard observedItem.status == .readyToPlay else { return }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let player = self.player else { return }
+                player.playImmediately(atRate: 1.0)
+            }
+        }
+
+        endObserver = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemDidPlayToEndTime,
+            object: item,
+            queue: .main
+        ) { [weak self] _ in
+            guard let self, let player = self.player else { return }
+            player.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero) { finished in
+                if finished {
+                    DispatchQueue.main.async {
+                        player.playImmediately(atRate: 1.0)
+                    }
+                }
+            }
+        }
+
+        // Start immediately as well; the ready callback above retries if the
+        // decoder was not ready at the first request.
+        newPlayer.playImmediately(atRate: 1.0)
     }
 
-    func start() {
-        if !configured {
-            guard let url = Bundle.main.url(forResource: resourceName, withExtension: "mp4") else {
-                return
-            }
-
-            let item = AVPlayerItem(url: url)
-            player.replaceCurrentItem(with: item)
-            configured = true
-
-            statusObservation = item.observe(\.status, options: [.initial, .new]) { [weak self] observedItem, _ in
-                guard observedItem.status == .readyToPlay else { return }
-                DispatchQueue.main.async {
-                    self?.player.playImmediately(atRate: 1.0)
-                }
-            }
-
-            endObserver = NotificationCenter.default.addObserver(
-                forName: .AVPlayerItemDidPlayToEndTime,
-                object: item,
-                queue: .main
-            ) { [weak self] _ in
-                guard let self else { return }
-                self.player.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero) { finished in
-                    guard finished else { return }
-                    self.player.playImmediately(atRate: 1.0)
-                }
-            }
-        } else {
-            resume()
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil {
+            player?.playImmediately(atRate: 1.0)
         }
     }
 
-    func resume() {
-        guard configured, player.currentItem?.status == .readyToPlay else { return }
-        if player.currentTime() >= (player.currentItem?.duration ?? .zero) {
-            player.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero)
+    func stopPlayback() {
+        player?.pause()
+        playerLayer.player = nil
+        itemStatusObservation = nil
+        if let endObserver {
+            NotificationCenter.default.removeObserver(endObserver)
+            self.endObserver = nil
         }
-        player.playImmediately(atRate: 1.0)
-    }
-
-    func pause() {
-        player.pause()
+        player = nil
+        currentURL = nil
     }
 
     deinit {
@@ -70,80 +178,4 @@ private final class VexoraLoopingPlayback: ObservableObject {
             NotificationCenter.default.removeObserver(endObserver)
         }
     }
-}
-
-/// Silent looping hero animation on the Features screen.
-struct VexoraBrandAnimationView: View {
-    @Environment(\.scenePhase) private var scenePhase
-    @StateObject private var playback = VexoraLoopingPlayback(resourceName: "VexoraProLoop")
-
-    var body: some View {
-        ZStack {
-            LoopingVideoLayer(player: playback.player)
-                .background(Color.black)
-                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .stroke(Color.purple.opacity(0.72), lineWidth: 1)
-                .allowsHitTesting(false)
-        }
-        .aspectRatio(16.0 / 9.0, contentMode: .fit)
-        .frame(maxWidth: .infinity)
-        .shadow(color: .purple.opacity(0.18), radius: 14, y: 4)
-        .onAppear { playback.start() }
-        // Keep the Features hero alive while a section is pushed on top of it.
-        .onChange(of: scenePhase) { phase in
-            if phase == .active { playback.resume() }
-        }
-        .accessibilityLabel("Vexora Pro cyber cat animation")
-    }
-}
-
-/// Looping animation shown above the patch controls on every Project section detail page.
-struct VexoraSectionAnimationView: View {
-    @Environment(\.scenePhase) private var scenePhase
-    @StateObject private var playback = VexoraLoopingPlayback(resourceName: "VexoraSectionLoop")
-
-    var body: some View {
-        ZStack {
-            LoopingVideoLayer(player: playback.player)
-                .background(Color.black)
-                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .stroke(Color.purple.opacity(0.68), lineWidth: 1)
-                .allowsHitTesting(false)
-        }
-        .aspectRatio(16.0 / 9.0, contentMode: .fit)
-        .frame(maxWidth: .infinity)
-        .shadow(color: .purple.opacity(0.16), radius: 12, y: 3)
-        .onAppear { playback.start() }
-        .onDisappear { playback.pause() }
-        .onChange(of: scenePhase) { phase in
-            if phase == .active { playback.resume() }
-        }
-        .accessibilityLabel("Vexora Pro patch activation cat animation")
-    }
-}
-
-private struct LoopingVideoLayer: UIViewRepresentable {
-    let player: AVPlayer
-
-    func makeUIView(context: Context) -> PlayerContainerView {
-        let view = PlayerContainerView()
-        view.backgroundColor = .black
-        view.playerLayer.player = player
-        // Fit the complete frame. Never crop or zoom the generated artwork.
-        view.playerLayer.videoGravity = .resizeAspect
-        view.playerLayer.backgroundColor = UIColor.black.cgColor
-        return view
-    }
-
-    func updateUIView(_ uiView: PlayerContainerView, context: Context) {
-        uiView.playerLayer.player = player
-        uiView.playerLayer.videoGravity = .resizeAspect
-    }
-}
-
-private final class PlayerContainerView: UIView {
-    override class var layerClass: AnyClass { AVPlayerLayer.self }
-    var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
 }

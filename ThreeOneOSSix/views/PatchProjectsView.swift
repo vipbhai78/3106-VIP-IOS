@@ -95,112 +95,115 @@ struct PatchProjectsView: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                if licenseExpiresAt > 0 {
-                    let expiryDate = Date(timeIntervalSince1970: TimeInterval(licenseExpiresAt))
-                    HStack(spacing: 14) {
-                        Image(systemName: "crown.fill")
-                            .font(.title2)
-                            .foregroundStyle(Color(red: 0.72, green: 0.55, blue: 1.0))
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("Premium Access")
-                                .font(.headline.weight(.semibold))
-                                .foregroundStyle(.white)
-                            Text("License active")
-                                .font(.caption)
-                                .foregroundStyle(.white.opacity(0.65))
-                        }
-                        Spacer(minLength: 8)
-                        VStack(alignment: .trailing, spacing: 3) {
-                            Text("Expires in")
-                                .font(.caption)
-                                .foregroundStyle(.white.opacity(0.7))
-                            Group {
-                                if expiryDate > Date() {
-                                    Text(expiryDate, style: .timer)
-                                } else {
-                                    Text("Expired")
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 12) {
+                    ZStack {
+                        Text("Features")
+                            .font(.system(size: 24, weight: .bold, design: .rounded))
+                            .foregroundStyle(.white)
+                        HStack {
+                            Spacer()
+                            if remoteAddEnabled {
+                                Menu {
+                                    Button {
+                                        showCreate = true
+                                    } label: {
+                                        Label(language.text("patch.new"), systemImage: "doc.badge.plus")
+                                    }
+                                    Button {
+                                        showImporter = true
+                                    } label: {
+                                        Label(language.text("patch.import"), systemImage: "square.and.arrow.down")
+                                    }
+                                    Button {
+                                        showWallpaperImporter = true
+                                    } label: {
+                                        Label(language.text("wallpaper.import"), systemImage: "photo.badge.plus")
+                                    }
+                                } label: {
+                                    if store.isBusy || isImportingWallpapers {
+                                        ProgressView()
+                                    } else {
+                                        Image(systemName: "plus.circle.fill")
+                                            .font(.title3)
+                                    }
                                 }
+                                .tint(Color(red: 0.78, green: 0.48, blue: 1.0))
+                                .disabled(store.isBusy || isImportingWallpapers)
+                                .accessibilityLabel(language.text("patch.add"))
                             }
-                            .font(.system(.subheadline, design: .rounded).weight(.bold))
-                            .monospacedDigit()
-                            .foregroundStyle(Color(red: 0.82, green: 0.70, blue: 1.0))
                         }
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 14)
-                    .background(
-                        LinearGradient(
-                            colors: [
-                                Color(red: 0.16, green: 0.12, blue: 0.32),
-                                Color(red: 0.09, green: 0.11, blue: 0.23)
-                            ],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        ),
-                        in: RoundedRectangle(cornerRadius: 18)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 18)
-                            .stroke(Color.purple.opacity(0.45), lineWidth: 1)
-                    )
-                    .padding(.horizontal, 16)
-                    .padding(.top, 10)
-                    .padding(.bottom, 8)
-                }
-                // Keep the hero animation directly under Premium Access and
-                // above the three section cards, matching the requested layout.
-                VexoraBrandAnimationView()
                     .frame(maxWidth: .infinity)
-                    .padding(.horizontal, 18)
                     .padding(.top, 6)
-                    .padding(.bottom, 4)
-                QuickPatchSlotsView()
-                    .environmentObject(store)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 10)
+                    .padding(.bottom, 2)
+
+                    if licenseExpiresAt > 0 {
+                        let expiryDate = Date(timeIntervalSince1970: TimeInterval(licenseExpiresAt))
+                        HStack(spacing: 14) {
+                            Image(systemName: "crown.fill")
+                                .font(.title2)
+                                .foregroundStyle(Color(red: 0.72, green: 0.55, blue: 1.0))
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("Premium Access")
+                                    .font(.headline.weight(.semibold))
+                                    .foregroundStyle(.white)
+                                Text("License active")
+                                    .font(.caption)
+                                    .foregroundStyle(.white.opacity(0.65))
+                            }
+                            Spacer(minLength: 8)
+                            VStack(alignment: .trailing, spacing: 3) {
+                                Text("Expires in")
+                                    .font(.caption)
+                                    .foregroundStyle(.white.opacity(0.7))
+                                Group {
+                                    if expiryDate > Date() {
+                                        Text(expiryDate, style: .timer)
+                                    } else {
+                                        Text("Expired")
+                                    }
+                                }
+                                .font(.system(.subheadline, design: .rounded).weight(.bold))
+                                .monospacedDigit()
+                                .foregroundStyle(Color(red: 0.82, green: 0.70, blue: 1.0))
+                            }
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 14)
+                        .background(
+                            LinearGradient(
+                                colors: [
+                                    Color(red: 0.16, green: 0.12, blue: 0.32),
+                                    Color(red: 0.09, green: 0.11, blue: 0.23)
+                                ],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            ),
+                            in: RoundedRectangle(cornerRadius: 18)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 18)
+                                .stroke(Color.purple.opacity(0.45), lineWidth: 1)
+                        )
+                    }
+
+                    // Main animation is intentionally above the section list.
+                    VexoraBrandAnimationView()
+
+                    QuickPatchSlotsView()
+                        .environmentObject(store)
+                }
+                .padding(.horizontal, 12)
+                .padding(.top, 2)
+                .padding(.bottom, 18)
+                .frame(maxWidth: 680)
+                .frame(maxWidth: .infinity)
             }
-            .navigationTitle("Features")
-            .navigationBarTitleDisplayMode(.inline)
+            .background(Color.black.ignoresSafeArea())
+            .toolbar(.hidden, for: .navigationBar)
             .tint(Color(red: 0.66, green: 0.48, blue: 1.0))
             .preferredColorScheme(.dark)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    if remoteAddEnabled {
-                    Menu {
-                        Button {
-                            showCreate = true
-                        } label: {
-                            Label(language.text("patch.new"), systemImage: "doc.badge.plus")
-                        }
-                        Button {
-                            showImporter = true
-                        } label: {
-                            Label(language.text("patch.import"), systemImage: "square.and.arrow.down")
-                        }
-                        Button {
-                            showWallpaperImporter = true
-                        } label: {
-                            Label(
-                                language.text("wallpaper.import"),
-                                systemImage: "photo.badge.plus"
-                            )
-                        }
-                    } label: {
-                        if store.isBusy || isImportingWallpapers {
-                            ProgressView()
-                        } else {
-                            Text("ADD")
-                                .font(.system(size: 14, weight: .bold, design: .rounded))
-                                .tracking(1.0)
-                        }
-                    }
-                    .tint(Color(red: 0.78, green: 0.48, blue: 1.0))
-                    .disabled(store.isBusy || isImportingWallpapers)
-                    .accessibilityLabel(language.text("patch.add"))
-                    }
-                }
-            }
             .sheet(isPresented: $showImporter) {
                 FileDocumentPicker(
                     allowedContentTypes: PatchPackagePickerPolicy.allowedContentTypes,

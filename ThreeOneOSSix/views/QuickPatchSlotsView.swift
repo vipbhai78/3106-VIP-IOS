@@ -350,6 +350,7 @@ private struct RemotePatchSectionDetailView: View {
         .background(Color.black)
         .navigationTitle(section.name)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.visible, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .principal) {
                 Text(section.name)
