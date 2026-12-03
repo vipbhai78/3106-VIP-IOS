@@ -81,6 +81,10 @@ struct OnboardingView: View {
     private var header: some View {
         VStack(spacing: 12) {
             AppLogo(size: 72)
+            Text("Vexora Pro")
+                .font(.caption.weight(.semibold))
+                .tracking(1.4)
+                .foregroundStyle(Color(red: 0.55, green: 0.72, blue: 0.88))
             Text(language.text("onboarding.versions_title"))
                 .font(.title2.weight(.bold))
                 .multilineTextAlignment(.center)
@@ -205,6 +209,7 @@ struct OnboardingView: View {
                 .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
+            .tint(Color(red: 0.30, green: 0.58, blue: 0.82))
             .controlSize(.large)
         }
         .frame(maxWidth: 560)

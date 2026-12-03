@@ -133,13 +133,7 @@ struct QuickPatchSlotsView: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(section.name)
                                 .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.white)
-                                .lineLimit(1)
-                            Text(section.enabled
-                                 ? "\(section.patches.filter { $0.available && $0.enabled }.count) patches available"
-                                 : "Temporarily unavailable")
-                                .font(.caption)
-                                .foregroundStyle(.white.opacity(0.66))
+                                .foregroundStyle(Color(red: 0.72, green: 0.84, blue: 0.98))
                                 .lineLimit(1)
                         }
 
@@ -302,10 +296,7 @@ private struct RemotePatchSectionDetailView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(section.name)
                             .font(.headline.weight(.semibold))
-                            .foregroundStyle(.white)
-                        Text(section.enabled ? "\(section.patches.filter { $0.available && $0.enabled }.count) patches available" : "Temporarily unavailable")
-                            .font(.caption)
-                            .foregroundStyle(.white.opacity(0.65))
+                            .foregroundStyle(Color(red: 0.72, green: 0.84, blue: 0.98))
                     }
                     Spacer()
                     Text(section.enabled ? "ONLINE" : "OFF")
@@ -370,12 +361,12 @@ private struct RemotePatchSectionDetailView: View {
                 if !patch.description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     Text(patch.description)
                         .font(.caption)
-                        .foregroundStyle(.white.opacity(0.68))
+                        .foregroundStyle(Color(red: 0.70, green: 0.78, blue: 0.88))
                         .fixedSize(horizontal: false, vertical: true)
                 } else if !patch.available {
                     Text("Not available")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color(red: 0.56, green: 0.64, blue: 0.74))
                 } else if !section.enabled || !patch.enabled {
                     Text("Temporarily unavailable")
                         .font(.caption)
