@@ -96,12 +96,6 @@ struct PatchProjectsView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                VexoraBrandAnimationView()
-                    .frame(maxWidth: .infinity)
-                    .frame(maxHeight: 154)
-                    .padding(.horizontal, 18)
-                    .padding(.top, 10)
-                    .padding(.bottom, 6)
                 if licenseExpiresAt > 0 {
                     let expiryDate = Date(timeIntervalSince1970: TimeInterval(licenseExpiresAt))
                     HStack(spacing: 14) {
@@ -157,7 +151,11 @@ struct PatchProjectsView: View {
                 QuickPatchSlotsView()
                     .environmentObject(store)
                     .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
+                    .padding(.vertical, 10)
+                VexoraBrandAnimationView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 14)
             }
             .navigationTitle("Features")
             .navigationBarTitleDisplayMode(.inline)

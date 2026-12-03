@@ -100,14 +100,6 @@ struct QuickPatchSlotsView: View {
         "\(sectionID)-\(slot)"
     }
 
-    private func sectionAccent(_ id: Int) -> Color {
-        switch id {
-        case 1: return Color(red: 0.78, green: 0.60, blue: 1.0)
-        case 2: return Color(red: 0.62, green: 0.72, blue: 1.0)
-        default: return Color(red: 0.84, green: 0.66, blue: 0.94)
-        }
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
@@ -141,7 +133,7 @@ struct QuickPatchSlotsView: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(section.name)
                                 .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(sectionAccent(section.id))
+                                .foregroundStyle(.white)
                                 .lineLimit(1)
                             Text(section.enabled
                                  ? "\(section.patches.filter { $0.available && $0.enabled }.count) patches available"
@@ -301,12 +293,6 @@ private struct RemotePatchSectionDetailView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                VexoraBrandAnimationView()
-                    .frame(maxWidth: .infinity)
-                    .frame(maxHeight: 154)
-                    .padding(.horizontal, 2)
-                    .padding(.bottom, 2)
-
                 HStack(spacing: 12) {
                     Image(systemName: "square.stack.3d.up.fill")
                         .font(.title2)
@@ -316,7 +302,7 @@ private struct RemotePatchSectionDetailView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(section.name)
                             .font(.headline.weight(.semibold))
-                            .foregroundStyle(sectionAccent(section.id))
+                            .foregroundStyle(.white)
                         Text(section.enabled ? "\(section.patches.filter { $0.available && $0.enabled }.count) patches available" : "Temporarily unavailable")
                             .font(.caption)
                             .foregroundStyle(.white.opacity(0.65))
@@ -362,14 +348,6 @@ private struct RemotePatchSectionDetailView: View {
         .preferredColorScheme(.dark)
     }
 
-    private func sectionAccent(_ id: Int) -> Color {
-        switch id {
-        case 1: return Color(red: 0.78, green: 0.60, blue: 1.0)
-        case 2: return Color(red: 0.62, green: 0.72, blue: 1.0)
-        default: return Color(red: 0.84, green: 0.66, blue: 0.94)
-        }
-    }
-
     @ViewBuilder
     private func patchRow(_ patch: RemotePatchItem) -> some View {
         let stateKey = stateKey(section.id, patch.slot)
@@ -392,7 +370,7 @@ private struct RemotePatchSectionDetailView: View {
                 if !patch.description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     Text(patch.description)
                         .font(.caption)
-                        .foregroundStyle(Color(red: 0.72, green: 0.66, blue: 0.98))
+                        .foregroundStyle(.white.opacity(0.68))
                         .fixedSize(horizontal: false, vertical: true)
                 } else if !patch.available {
                     Text("Not available")

@@ -2,9 +2,8 @@ import SwiftUI
 import AVFoundation
 import UIKit
 
-/// Branded, silent looping promo video used on the Features and section detail screens.
+/// Branded, silent looping promo video displayed beneath the five quick-patch slots.
 struct VexoraBrandAnimationView: View {
-    @Environment(\.scenePhase) private var scenePhase
     @State private var player = AVQueuePlayer()
     @State private var looper: AVPlayerLooper?
 
@@ -28,13 +27,6 @@ struct VexoraBrandAnimationView: View {
             player.play()
         }
         .onDisappear { player.pause() }
-        .onChange(of: scenePhase) { phase in
-            if phase == .active {
-                player.play()
-            } else {
-                player.pause()
-            }
-        }
         .accessibilityLabel("Vexora Pro animated brand video")
     }
 }
@@ -45,7 +37,7 @@ private struct LoopingVideoLayer: UIViewRepresentable {
     func makeUIView(context: Context) -> PlayerContainerView {
         let view = PlayerContainerView()
         view.playerLayer.player = player
-        view.playerLayer.videoGravity = .resizeAspect
+        view.playerLayer.videoGravity = .resizeAspectFill
         return view
     }
 
