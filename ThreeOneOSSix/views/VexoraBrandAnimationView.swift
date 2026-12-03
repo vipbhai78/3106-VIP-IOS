@@ -2,32 +2,52 @@ import SwiftUI
 import AVFoundation
 import UIKit
 
-/// Branded, silent looping promo video displayed beneath the five quick-patch slots.
+/// Silent branded loop. It resumes whenever the app returns to the foreground.
 struct VexoraBrandAnimationView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @State private var player = AVQueuePlayer()
     @State private var looper: AVPlayerLooper?
 
     var body: some View {
         ZStack {
             LoopingVideoLayer(player: player)
-                .background(Color.black)
-                .clipShape(RoundedRectangle(cornerRadius: 24))
-            RoundedRectangle(cornerRadius: 24)
-                .stroke(Color.purple.opacity(0.78), lineWidth: 1.2)
+                .background(Color(red: 0.12, green: 0.08, blue: 0.19))
+                .clipShape(RoundedRectangle(cornerRadius: 18))
+            RoundedRectangle(cornerRadius: 18)
+                .stroke(Color(red: 0.87, green: 0.81, blue: 0.94), lineWidth: 1)
                 .allowsHitTesting(false)
         }
+        // One stable aspect ratio across device sizes; keep the full wordmark visible.
         .aspectRatio(900.0 / 420.0, contentMode: .fit)
-        .shadow(color: .purple.opacity(0.2), radius: 18, y: 5)
+        .frame(maxWidth: .infinity)
+        .shadow(color: Color.purple.opacity(0.10), radius: 12, y: 4)
         .onAppear {
-            guard looper == nil,
-                  let url = Bundle.main.url(forResource: "VexoraProLoop", withExtension: "mp4") else { return }
-            let item = AVPlayerItem(url: url)
-            looper = AVPlayerLooper(player: player, templateItem: item)
-            player.isMuted = true
-            player.play()
+            preparePlayerIfNeeded()
+            if scenePhase == .active { player.play() }
         }
-        .onDisappear { player.pause() }
+        .onDisappear {
+            player.pause()
+        }
+        .onChange(of: scenePhase) { phase in
+            if phase == .active {
+                preparePlayerIfNeeded()
+                player.play()
+            } else {
+                // iOS suspends ordinary silent video in the background.
+                // Pause cleanly and resume automatically on foreground return.
+                player.pause()
+            }
+        }
         .accessibilityLabel("Vexora Pro animated brand video")
+    }
+
+    private func preparePlayerIfNeeded() {
+        guard looper == nil,
+              let url = Bundle.main.url(forResource: "VexoraProLoop", withExtension: "mp4") else { return }
+        let item = AVPlayerItem(url: url)
+        looper = AVPlayerLooper(player: player, templateItem: item)
+        player.isMuted = true
+        player.actionAtItemEnd = .advance
     }
 }
 
@@ -37,7 +57,7 @@ private struct LoopingVideoLayer: UIViewRepresentable {
     func makeUIView(context: Context) -> PlayerContainerView {
         let view = PlayerContainerView()
         view.playerLayer.player = player
-        view.playerLayer.videoGravity = .resizeAspectFill
+        view.playerLayer.videoGravity = .resizeAspect
         return view
     }
 

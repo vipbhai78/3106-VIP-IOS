@@ -105,16 +105,16 @@ struct PatchProjectsView: View {
                         VStack(alignment: .leading, spacing: 3) {
                             Text("Premium Access")
                                 .font(.headline.weight(.semibold))
-                                .foregroundStyle(.white)
+                                .foregroundStyle(.primary)
                             Text("License active")
                                 .font(.caption)
-                                .foregroundStyle(.white.opacity(0.65))
+                                .foregroundStyle(.secondary)
                         }
                         Spacer(minLength: 8)
                         VStack(alignment: .trailing, spacing: 3) {
                             Text("Expires in")
                                 .font(.caption)
-                                .foregroundStyle(.white.opacity(0.7))
+                                .foregroundStyle(.secondary)
                             Group {
                                 if expiryDate > Date() {
                                     Text(expiryDate, style: .timer)
@@ -132,8 +132,8 @@ struct PatchProjectsView: View {
                     .background(
                         LinearGradient(
                             colors: [
-                                Color(red: 0.16, green: 0.12, blue: 0.32),
-                                Color(red: 0.09, green: 0.11, blue: 0.23)
+                                Color(red: 0.96, green: 0.93, blue: 0.99),
+                                Color(red: 0.99, green: 0.985, blue: 1.0)
                             ],
                             startPoint: .leading,
                             endPoint: .trailing
@@ -142,7 +142,7 @@ struct PatchProjectsView: View {
                     )
                     .overlay(
                         RoundedRectangle(cornerRadius: 18)
-                            .stroke(Color.purple.opacity(0.45), lineWidth: 1)
+                            .stroke(Color(red: 0.86, green: 0.79, blue: 0.94), lineWidth: 1)
                     )
                     .padding(.horizontal, 16)
                     .padding(.top, 10)
@@ -153,14 +153,15 @@ struct PatchProjectsView: View {
                     .padding(.horizontal, 12)
                     .padding(.vertical, 10)
                 VexoraBrandAnimationView()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .frame(maxWidth: .infinity)
                     .padding(.horizontal, 18)
-                    .padding(.vertical, 14)
+                    .padding(.vertical, 10)
             }
+            .background(Color(red: 0.985, green: 0.98, blue: 0.995).ignoresSafeArea())
             .navigationTitle("Features")
             .navigationBarTitleDisplayMode(.inline)
             .tint(Color(red: 0.66, green: 0.48, blue: 1.0))
-            .preferredColorScheme(.dark)
+            .preferredColorScheme(.light)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     if remoteAddEnabled {

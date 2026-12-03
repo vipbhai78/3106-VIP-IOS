@@ -477,8 +477,8 @@ private struct VIPLoginPreviewView: View {
     var body: some View {
         ZStack {
             LinearGradient(
-                colors: [Color(red: 0.012, green: 0.012, blue: 0.035),
-                         Color(red: 0.055, green: 0.025, blue: 0.12)],
+                colors: [Color(red: 0.99, green: 0.985, blue: 1.0),
+                         Color(red: 0.95, green: 0.925, blue: 0.985)],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             )
@@ -488,22 +488,22 @@ private struct VIPLoginPreviewView: View {
                 Spacer()
                 ZStack {
                     RoundedRectangle(cornerRadius: 25)
-                        .fill(Color.black.opacity(0.72))
-                        .overlay(RoundedRectangle(cornerRadius: 25).stroke(Color.purple.opacity(0.8), lineWidth: 1.5))
-                        .shadow(color: .purple.opacity(0.45), radius: 22)
+                        .fill(Color.white)
+                        .overlay(RoundedRectangle(cornerRadius: 25).stroke(Color(red: 0.87, green: 0.81, blue: 0.94), lineWidth: 1))
+                        .shadow(color: Color.purple.opacity(0.12), radius: 16, y: 5)
                         .frame(width: 92, height: 92)
                     Image(systemName: "lock.shield.fill")
                         .font(.system(size: 40, weight: .semibold))
                         .foregroundStyle(Color(red: 0.78, green: 0.48, blue: 1.0))
                 }
                 Text("Vexora Pro")
-                    .font(.system(size: 30, weight: .heavy, design: .rounded))
-                    .tracking(2)
-                    .foregroundStyle(LinearGradient(colors: [.white, Color(red: 0.78, green: 0.48, blue: 1.0)], startPoint: .leading, endPoint: .trailing))
+                    .font(.system(size: 30, weight: .bold, design: .rounded))
+                    .tracking(1)
+                    .foregroundStyle(Color(red: 0.24, green: 0.18, blue: 0.38))
                 Text("SECURE LICENSE VERIFICATION")
                     .font(.system(size: 11, weight: .medium))
                     .tracking(2)
-                    .foregroundStyle(.white.opacity(0.65))
+                    .foregroundStyle(.secondary)
 
                 if isForceUpdateRequired {
                     VStack(spacing: 12) {
@@ -512,7 +512,7 @@ private struct VIPLoginPreviewView: View {
                         Text(forceUpdateMessage ?? "Please install the latest version to continue.")
                             .multilineTextAlignment(.center)
                             .font(.subheadline)
-                            .foregroundStyle(.white.opacity(0.8))
+                            .foregroundStyle(.secondary)
                         if let forceUpdateURL {
                             Link(destination: forceUpdateURL) {
                                 Label("UPDATE NOW", systemImage: "arrow.down.to.line")
@@ -522,8 +522,9 @@ private struct VIPLoginPreviewView: View {
                             }
                         }
                     }
-                    .foregroundStyle(.white).padding(24).frame(maxWidth: .infinity)
-                    .background(.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 20))
+                    .foregroundStyle(.primary).padding(24).frame(maxWidth: .infinity)
+                    .background(Color.white, in: RoundedRectangle(cornerRadius: 20))
+                    .overlay(RoundedRectangle(cornerRadius: 20).stroke(Color(red: 0.88, green: 0.83, blue: 0.95), lineWidth: 1))
                 } else if isMaintenanceEnabled {
                     VStack(spacing: 12) {
                         Image(systemName: "wrench.and.screwdriver.fill")
@@ -533,25 +534,26 @@ private struct VIPLoginPreviewView: View {
                         Text(appConfig.maintenance_message ?? "We are performing maintenance. Please try again later.")
                             .multilineTextAlignment(.center)
                             .font(.subheadline)
-                            .foregroundStyle(.white.opacity(0.75))
+                            .foregroundStyle(.secondary)
                         if let link = URL(string: appConfig.maintenance_telegram_link ?? ""),
                            ["https", "http"].contains(link.scheme?.lowercased() ?? "") {
                             Link("Contact us on Telegram", destination: link)
-                                .font(.subheadline.bold()).tint(.white)
+                                .font(.subheadline.bold()).tint(Color(red: 0.39, green: 0.25, blue: 0.62))
                         }
                         Button("Check Again") { Task { await refreshAppConfigAndContinue() } }
                             .buttonStyle(.borderedProminent)
                     }
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.primary)
                     .padding(24)
                     .frame(maxWidth: .infinity)
-                    .background(.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 20))
+                    .background(Color.white, in: RoundedRectangle(cornerRadius: 20))
+                    .overlay(RoundedRectangle(cornerRadius: 20).stroke(Color(red: 0.88, green: 0.83, blue: 0.95), lineWidth: 1))
                 } else {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("LICENSE KEY")
                             .font(.caption.bold())
                             .tracking(1.2)
-                            .foregroundStyle(.white.opacity(0.8))
+                            .foregroundStyle(.secondary)
                         TextField("Enter your license key", text: $licenseKey)
                             .textInputAutocapitalization(.characters)
                             .autocorrectionDisabled()
@@ -581,24 +583,25 @@ private struct VIPLoginPreviewView: View {
                         }
                     }
                     .padding(18)
-                    .background(LinearGradient(colors: [Color(red: 0.11, green: 0.09, blue: 0.19), Color(red: 0.045, green: 0.04, blue: 0.085)], startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 20))
-                    .overlay(RoundedRectangle(cornerRadius: 20).stroke(Color.purple.opacity(0.42), lineWidth: 1))
+                    .background(LinearGradient(colors: [Color.white, Color(red: 0.975, green: 0.96, blue: 0.995)], startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 20))
+                    .overlay(RoundedRectangle(cornerRadius: 20).stroke(Color(red: 0.87, green: 0.81, blue: 0.94), lineWidth: 1))
 
                     Link(destination: joinURL) {
                         Label("Join Telegram Channel", systemImage: "paperplane.fill")
                             .font(.subheadline.bold())
-                            .foregroundStyle(.white)
+                            .foregroundStyle(Color(red: 0.29, green: 0.22, blue: 0.43))
                             .frame(maxWidth: .infinity)
                             .padding(15)
-                            .overlay(RoundedRectangle(cornerRadius: 13).stroke(Color.purple.opacity(0.65), lineWidth: 1))
+                            .background(Color.white, in: RoundedRectangle(cornerRadius: 13))
+                            .overlay(RoundedRectangle(cornerRadius: 13).stroke(Color(red: 0.87, green: 0.81, blue: 0.94), lineWidth: 1))
                     }
 
                     if isCheckingSavedKey {
                         HStack(spacing: 10) {
-                            ProgressView().tint(.white)
+                            ProgressView().tint(.purple)
                             Text("Checking saved license…")
                                 .font(.subheadline.weight(.medium))
-                                .foregroundStyle(.white.opacity(0.85))
+                                .foregroundStyle(.secondary)
                         }
                         .padding(.top, 2)
                     }
@@ -608,7 +611,7 @@ private struct VIPLoginPreviewView: View {
                 Text("VEXORA PRO")
                     .font(.caption2)
                     .tracking(1.5)
-                    .foregroundStyle(.white.opacity(0.45))
+                    .foregroundStyle(.secondary)
             }
             .padding(.horizontal, 24)
             .padding(.vertical, 30)
