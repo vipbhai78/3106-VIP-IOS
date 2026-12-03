@@ -227,6 +227,7 @@ struct QuickPatchSlotsView: View {
                         continue
                     }
 
+                    let packageID = try? PatchPackageCodec.inspect(data).packageID
                     let before = Set(store.items.map(\.id))
                     guard store.importPackage(data: data) else { continue }
                     while store.isBusy {
@@ -234,16 +235,25 @@ struct QuickPatchSlotsView: View {
                     }
                     store.reload()
 
-                    if let imported = store.items.first(where: {
+                    // Imports may update an existing package instead of creating a new
+                    // library item. Resolve by the package's stable ID first; only use
+                    // the newly-added item fallback for older package formats.
+                    let imported = packageID.flatMap { id in
+                        store.items.first(where: { $0.id == id && !$0.isLocked })
+                    } ?? store.items.first(where: {
                         !before.contains($0.id) && $0.project?.name == remote.name && !$0.isLocked
-                    }) ?? store.items.first(where: { !before.contains($0.id) && !$0.isLocked }) {
+                    }) ?? store.items.first(where: {
+                        !before.contains($0.id) && !$0.isLocked
+                    })
+
+                    if let imported {
                         if let oldID = currentState?.projectID, oldID != imported.id,
                            let oldItem = store.items.first(where: { $0.id == oldID }) {
                             _ = store.deleteRemoteManagedItem(oldItem)
                         }
                         assignments[stateKey] = RemotePatchLocalState(
                             projectID: imported.id,
-                            isOn: false,
+                            isOn: currentState?.projectID == imported.id ? (currentState?.isOn ?? false) : false,
                             digest: digest
                         )
                         saveAssignments()
