@@ -166,11 +166,6 @@ struct QuickPatchSlotsView: View {
                 .disabled(remoteSyncRunning && sections.isEmpty)
             }
 
-            if let syncMessage {
-                Text(syncMessage)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
         }
         .padding(12)
         .background(
@@ -181,6 +176,14 @@ struct QuickPatchSlotsView: View {
             RoundedRectangle(cornerRadius: 18)
                 .stroke(Color.purple.opacity(0.32), lineWidth: 1)
         )
+        .alert("Vexora Pro", isPresented: Binding(
+            get: { syncMessage != nil },
+            set: { if !$0 { syncMessage = nil } }
+        )) {
+            Button("OK", role: .cancel) { syncMessage = nil }
+        } message: {
+            Text(syncMessage ?? "")
+        }
         .task { await syncRemotePatches() }
     }
 
@@ -320,20 +323,6 @@ private struct RemotePatchSectionDetailView: View {
                     .padding(.horizontal, 2)
                     .padding(.top, 2)
 
-                if let message {
-                    Label(message, systemImage: "exclamationmark.triangle.fill")
-                        .font(.caption)
-                        .foregroundStyle(Color(red: 1.0, green: 0.58, blue: 0.42))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(12)
-                        .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 12)
-                                .stroke(Color.orange.opacity(0.35), lineWidth: 1)
-                        )
-                        .accessibilityElement(children: .combine)
-                }
-
                 VStack(spacing: 10) {
                     ForEach(section.patches) { patch in
                         patchRow(patch)
@@ -360,6 +349,14 @@ private struct RemotePatchSectionDetailView: View {
         }
         .preferredColorScheme(.dark)
         .tint(Color(red: 0.78, green: 0.48, blue: 1.0))
+        .alert("Vexora Pro", isPresented: Binding(
+            get: { message != nil },
+            set: { if !$0 { message = nil } }
+        )) {
+            Button("OK", role: .cancel) { message = nil }
+        } message: {
+            Text(message ?? "")
+        }
     }
 
     @ViewBuilder

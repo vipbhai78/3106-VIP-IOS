@@ -37,7 +37,7 @@ struct VexoraLoginAnimationView: View {
 struct VexoraBrandAnimationView: View {
     // Full-frame hero loop for the authenticated Features page.
     private var videoURL: URL? {
-        Bundle.main.url(forResource: "VexoraProLoop", withExtension: "mp4")
+        Bundle.main.url(forResource: "VexoraCatMagic", withExtension: "mp4")
     }
 
     var body: some View {
@@ -72,7 +72,7 @@ struct VexoraBrandAnimationView: View {
 
 struct VexoraSectionAnimationView: View {
     private var videoURL: URL? {
-        Bundle.main.url(forResource: "VexoraSectionLoop", withExtension: "mp4")
+        Bundle.main.url(forResource: "VexoraCatMagic", withExtension: "mp4")
     }
 
     var body: some View {

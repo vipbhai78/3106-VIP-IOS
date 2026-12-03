@@ -463,7 +463,17 @@ private struct VIPLoginPreviewView: View {
             .ignoresSafeArea()
 
             VStack(spacing: 22) {
-                Spacer(minLength: 8)
+                Spacer()
+                ZStack {
+                    RoundedRectangle(cornerRadius: 25)
+                        .fill(Color.black.opacity(0.72))
+                        .overlay(RoundedRectangle(cornerRadius: 25).stroke(Color.purple.opacity(0.8), lineWidth: 1.5))
+                        .shadow(color: .purple.opacity(0.45), radius: 22)
+                        .frame(width: 92, height: 92)
+                    Image(systemName: "lock.shield.fill")
+                        .font(.system(size: 40, weight: .semibold))
+                        .foregroundStyle(Color(red: 0.78, green: 0.48, blue: 1.0))
+                }
                 Text("Vexora Pro")
                     .font(.system(size: 30, weight: .heavy, design: .rounded))
                     .tracking(2)
@@ -542,11 +552,6 @@ private struct VIPLoginPreviewView: View {
                         .disabled(isRequesting || isCheckingSavedKey)
                         .opacity((isRequesting || isCheckingSavedKey) ? 0.55 : 1)
 
-                        if let errorMessage {
-                            Text(errorMessage)
-                                .font(.footnote)
-                                .foregroundStyle(.orange)
-                        }
                     }
                     .padding(18)
                     .background(LinearGradient(colors: [Color(red: 0.11, green: 0.09, blue: 0.19), Color(red: 0.045, green: 0.04, blue: 0.085)], startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 20))
@@ -580,6 +585,14 @@ private struct VIPLoginPreviewView: View {
             }
             .padding(.horizontal, 24)
             .padding(.vertical, 30)
+        }
+        .alert("Vexora Pro", isPresented: Binding(
+            get: { errorMessage != nil },
+            set: { if !$0 { errorMessage = nil } }
+        )) {
+            Button("OK", role: .cancel) { errorMessage = nil }
+        } message: {
+            Text(errorMessage ?? "")
         }
         .onAppear {
             guard !didCheckSavedKey else { return }
