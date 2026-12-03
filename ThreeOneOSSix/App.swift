@@ -463,17 +463,7 @@ private struct VIPLoginPreviewView: View {
             .ignoresSafeArea()
 
             VStack(spacing: 22) {
-                Spacer()
-                ZStack {
-                    RoundedRectangle(cornerRadius: 25)
-                        .fill(Color.black.opacity(0.72))
-                        .overlay(RoundedRectangle(cornerRadius: 25).stroke(Color.purple.opacity(0.8), lineWidth: 1.5))
-                        .shadow(color: .purple.opacity(0.45), radius: 22)
-                        .frame(width: 92, height: 92)
-                    Image(systemName: "lock.shield.fill")
-                        .font(.system(size: 40, weight: .semibold))
-                        .foregroundStyle(Color(red: 0.78, green: 0.48, blue: 1.0))
-                }
+                Spacer(minLength: 8)
                 Text("Vexora Pro")
                     .font(.system(size: 30, weight: .heavy, design: .rounded))
                     .tracking(2)

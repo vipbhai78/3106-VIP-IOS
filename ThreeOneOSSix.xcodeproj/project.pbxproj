@@ -11,6 +11,7 @@
 		VEXORA001 /* VexoraBrandAnimationView.swift in Sources */ = {isa = PBXBuildFile; fileRef = VEXORA002; };
 		VEXORA003 /* VexoraProLoop.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = VEXORA004; };
 		VEXORA005 /* VexoraSectionLoop.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = VEXORA006; };
+		VEXORA007 /* VexoraLoginLoop.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = VEXORA008; };
 
 		3105A200 /* App.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105A020; };
 		3105A201 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105A021; };
@@ -191,6 +192,7 @@
 		VEXORA002 /* VexoraBrandAnimationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VexoraBrandAnimationView.swift; sourceTree = "<group>"; };
 		VEXORA004 /* VexoraProLoop.mp4 */ = {isa = PBXFileReference; lastKnownFileType = file; path = Media/VexoraProLoop.mp4; sourceTree = "<group>"; };
 		VEXORA006 /* VexoraSectionLoop.mp4 */ = {isa = PBXFileReference; lastKnownFileType = file; path = Media/VexoraSectionLoop.mp4; sourceTree = "<group>"; };
+		VEXORA008 /* VexoraLoginLoop.mp4 */ = {isa = PBXFileReference; lastKnownFileType = file; path = Media/VexoraLoginLoop.mp4; sourceTree = "<group>"; };
 
 		3105A010 /* 3106.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "3106.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		3105A020 /* App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App.swift; sourceTree = "<group>"; };
@@ -423,6 +425,7 @@
 				3105A031 /* Assets.xcassets */,
 				VEXORA004 /* VexoraProLoop.mp4 */,
 				VEXORA006 /* VexoraSectionLoop.mp4 */,
+				VEXORA008 /* VexoraLoginLoop.mp4 */,
 			);
 			path = ThreeOneOSSix;
 			sourceTree = "<group>";
@@ -708,6 +711,7 @@
 				3105A228,
 				VEXORA003,
 				VEXORA005,
+				VEXORA007,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

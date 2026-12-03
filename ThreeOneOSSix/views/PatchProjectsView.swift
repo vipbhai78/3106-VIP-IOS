@@ -188,7 +188,7 @@ struct PatchProjectsView: View {
                         )
                     }
 
-                    // Main animation is intentionally above the section list.
+                    // Cat brand animation is intentionally above the three patch sections, after Premium Access.
                     VexoraBrandAnimationView()
 
                     QuickPatchSlotsView()
