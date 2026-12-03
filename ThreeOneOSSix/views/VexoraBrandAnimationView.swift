@@ -35,9 +35,9 @@ struct VexoraLoginAnimationView: View {
 }
 
 struct VexoraBrandAnimationView: View {
-    // New cat animation belongs on the authenticated Patch Projects landing page.
+    // Full-frame hero loop for the authenticated Features page.
     private var videoURL: URL? {
-        Bundle.main.url(forResource: "VexoraLoginLoop", withExtension: "mp4")
+        Bundle.main.url(forResource: "VexoraProLoop", withExtension: "mp4")
     }
 
     var body: some View {
@@ -132,17 +132,45 @@ private final class PlayerContainerView: UIView {
     private var currentURL: URL?
     private var queuePlayer: AVQueuePlayer?
     private var playerLooper: AVPlayerLooper?
+    private var currentItemObservation: NSKeyValueObservation?
     private var itemStatusObservation: NSKeyValueObservation?
+    private var appActiveObserver: NSObjectProtocol?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        appActiveObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didBecomeActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.startPlaybackWhenReady()
+        }
+    }
+
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        appActiveObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didBecomeActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.startPlaybackWhenReady()
+        }
+    }
 
     func configure(url: URL) {
-        // Do not recreate or restart the player during ordinary SwiftUI updates.
-        guard currentURL != url else { return }
+        // SwiftUI can call updateUIView repeatedly. Never recreate the player
+        // for layout/state updates; only initialize it when the media changes.
+        guard currentURL != url else {
+            startPlaybackWhenReady()
+            return
+        }
 
         stopPlayback()
         currentURL = url
 
         let templateItem = AVPlayerItem(url: url)
-        templateItem.preferredForwardBufferDuration = 2.0
+        templateItem.preferredForwardBufferDuration = 3.0
 
         let queue = AVQueuePlayer()
         queue.isMuted = true
@@ -155,27 +183,44 @@ private final class PlayerContainerView: UIView {
         playerLayer.player = queue
         playerLayer.videoGravity = .resizeAspect
 
-        itemStatusObservation = templateItem.observe(\.status, options: [.initial, .new]) { [weak self, weak queue] item, _ in
-            guard item.status == .readyToPlay else { return }
-            DispatchQueue.main.async {
-                guard let self, let queue,
-                      self.queuePlayer === queue,
-                      queue.timeControlStatus != .playing else { return }
-                queue.play()
+        // Observe the actual item inserted by AVPlayerLooper. Calling play()
+        // before it is ready can leave some iOS versions waiting until the
+        // next view update; this starts as soon as the first item is ready.
+        currentItemObservation = queue.observe(\.currentItem, options: [.initial, .new]) { [weak self, weak queue] player, _ in
+            guard let self, let queue, let item = player.currentItem else { return }
+            self.itemStatusObservation = item.observe(\.status, options: [.initial, .new]) { [weak self, weak queue] item, _ in
+                guard item.status == .readyToPlay else { return }
+                DispatchQueue.main.async {
+                    guard let self, let queue, self.queuePlayer === queue,
+                          self.window != nil else { return }
+                    self.startPlaybackWhenReady()
+                }
             }
         }
+
+        // Prime the player immediately; readiness observation above retries
+        // automatically once the decoded item is ready.
+        queue.play()
     }
 
-    override func didMoveToWindow() {
-        super.didMoveToWindow()
-        guard window != nil,
-              let queue = queuePlayer,
+    private func startPlaybackWhenReady() {
+        guard window != nil, let queue = queuePlayer,
               queue.currentItem?.status == .readyToPlay,
               queue.timeControlStatus != .playing else { return }
         queue.play()
     }
 
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil {
+            startPlaybackWhenReady()
+        } else {
+            queuePlayer?.pause()
+        }
+    }
+
     func stopPlayback() {
+        currentItemObservation = nil
         itemStatusObservation = nil
         playerLooper?.disableLooping()
         queuePlayer?.pause()
@@ -186,7 +231,11 @@ private final class PlayerContainerView: UIView {
     }
 
     deinit {
+        currentItemObservation = nil
         itemStatusObservation = nil
+        if let appActiveObserver {
+            NotificationCenter.default.removeObserver(appActiveObserver)
+        }
         playerLooper?.disableLooping()
         queuePlayer?.pause()
     }
