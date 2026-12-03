@@ -133,7 +133,13 @@ struct QuickPatchSlotsView: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(section.name)
                                 .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(Color(red: 0.72, green: 0.84, blue: 0.98))
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                            Text(section.enabled
+                                 ? "\(section.patches.filter { $0.available && $0.enabled }.count) patches available"
+                                 : "Temporarily unavailable")
+                                .font(.caption)
+                                .foregroundStyle(.white.opacity(0.66))
                                 .lineLimit(1)
                         }
 
@@ -296,7 +302,10 @@ private struct RemotePatchSectionDetailView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(section.name)
                             .font(.headline.weight(.semibold))
-                            .foregroundStyle(Color(red: 0.72, green: 0.84, blue: 0.98))
+                            .foregroundStyle(.white)
+                        Text(section.enabled ? "\(section.patches.filter { $0.available && $0.enabled }.count) patches available" : "Temporarily unavailable")
+                            .font(.caption)
+                            .foregroundStyle(.white.opacity(0.65))
                     }
                     Spacer()
                     Text(section.enabled ? "ONLINE" : "OFF")
@@ -307,6 +316,24 @@ private struct RemotePatchSectionDetailView: View {
                 .background(Color(red: 0.075, green: 0.085, blue: 0.15), in: RoundedRectangle(cornerRadius: 16))
                 .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.purple.opacity(0.32), lineWidth: 1))
 
+                VexoraSectionAnimationView()
+                    .padding(.horizontal, 2)
+                    .padding(.top, 2)
+
+                if let message {
+                    Label(message, systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundStyle(Color(red: 1.0, green: 0.58, blue: 0.42))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(12)
+                        .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12)
+                                .stroke(Color.orange.opacity(0.35), lineWidth: 1)
+                        )
+                        .accessibilityElement(children: .combine)
+                }
+
                 VStack(spacing: 10) {
                     ForEach(section.patches) { patch in
                         patchRow(patch)
@@ -316,12 +343,6 @@ private struct RemotePatchSectionDetailView: View {
                 .background(Color(red: 0.075, green: 0.085, blue: 0.15), in: RoundedRectangle(cornerRadius: 18))
                 .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color.purple.opacity(0.32), lineWidth: 1))
 
-                if let message {
-                    Text(message)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 4)
-                }
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
@@ -337,6 +358,7 @@ private struct RemotePatchSectionDetailView: View {
             }
         }
         .preferredColorScheme(.dark)
+        .tint(Color(red: 0.78, green: 0.48, blue: 1.0))
     }
 
     @ViewBuilder
@@ -361,12 +383,12 @@ private struct RemotePatchSectionDetailView: View {
                 if !patch.description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     Text(patch.description)
                         .font(.caption)
-                        .foregroundStyle(Color(red: 0.70, green: 0.78, blue: 0.88))
+                        .foregroundStyle(.white.opacity(0.68))
                         .fixedSize(horizontal: false, vertical: true)
                 } else if !patch.available {
                     Text("Not available")
                         .font(.caption)
-                        .foregroundStyle(Color(red: 0.56, green: 0.64, blue: 0.74))
+                        .foregroundStyle(.secondary)
                 } else if !section.enabled || !patch.enabled {
                     Text("Temporarily unavailable")
                         .font(.caption)

@@ -11,7 +11,6 @@ struct ThreeOneOSSixApp: App {
     @StateObject private var repositoryStore = PackageRepositoryStore()
     @StateObject private var migrationTaskCenter = MigrationTaskCenter()
     @AppStorage(AppLanguage.storageKey) private var languageCode = AppLanguage.english.rawValue
-    @State private var showOnboarding = OnboardingStore.shouldShow()
     @State private var vipLaunchResolved = false
     @State private var showAttribution = false
     @State private var updateOffer: AppUpdateChecker.Offer?
@@ -21,7 +20,6 @@ struct ThreeOneOSSixApp: App {
     @AppStorage("vip.demo.maintenance") private var vipMaintenance = false
     @AppStorage("vip.license.expires_at") private var vipLicenseExpiresAt = 0
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init() {
         // Seed the UI language before the first view body runs. `@AppStorage`
@@ -102,35 +100,15 @@ struct ThreeOneOSSixApp: App {
                             .tint(.white)
                     }
                 } else if vipAuthenticated {
-                ContentView()
-                    .environmentObject(appState)
-                    .environmentObject(patchDraftCoordinator)
-                    .environmentObject(fileOperationCoordinator)
-                    .environmentObject(patchStore)
-                    .environmentObject(repositoryStore)
-                    .environmentObject(migrationTaskCenter)
-                    .environment(\.appLanguage, language)
-                    .environment(\.locale, language.locale)
-                    .opacity(showOnboarding ? 0 : 1)
-                    .allowsHitTesting(!showOnboarding)
-
-                if showOnboarding {
-                    OnboardingView {
-                        OnboardingStore.markCompleted()
-                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.24)) {
-                            showOnboarding = false
-                        }
-                        appState.detectSupport()
-                    }
-                    .environment(\.appLanguage, language)
-                    .environment(\.locale, language.locale)
-                    .transition(
-                        reduceMotion
-                            ? .opacity
-                            : .opacity.combined(with: .scale(scale: 0.98))
-                    )
-                    .zIndex(1)
-                }
+                    ContentView()
+                        .environmentObject(appState)
+                        .environmentObject(patchDraftCoordinator)
+                        .environmentObject(fileOperationCoordinator)
+                        .environmentObject(patchStore)
+                        .environmentObject(repositoryStore)
+                        .environmentObject(migrationTaskCenter)
+                        .environment(\.appLanguage, language)
+                        .environment(\.locale, language.locale)
                 } else {
                     VIPLoginPreviewView(
                         isAuthenticated: $vipAuthenticated,
@@ -140,7 +118,7 @@ struct ThreeOneOSSixApp: App {
                     )
                 }
             }
-            .displayIdentityAttribution(isPresented: $showAttribution, enabled: !showOnboarding && vipAuthenticated)
+            .displayIdentityAttribution(isPresented: $showAttribution, enabled: vipAuthenticated)
             .sheet(isPresented: $showAttribution) {
                 DisplayAttributionSheet()
             }
@@ -175,14 +153,14 @@ struct ThreeOneOSSixApp: App {
                     vipAuthenticated = false
                     vipLaunchResolved = true
                 }
-                if !showOnboarding && vipAuthenticated {
+                if vipAuthenticated {
                     appState.detectSupport()
                 }
                 migrationTaskCenter.refreshPendingResumes()
                 importSharedConfigPackages()
             }
             .onChange(of: scenePhase) { phase in
-                guard phase == .active, !showOnboarding, vipAuthenticated else { return }
+                guard phase == .active, vipAuthenticated else { return }
                 appState.detectSupport()
                 // Vexora Pro distribution: upstream release checks are disabled.
                 // Maintenance and license verification remain independent.

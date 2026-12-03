@@ -2,70 +2,63 @@ import SwiftUI
 import AVFoundation
 import UIKit
 
-/// Branded, silent looping video with a restrained animated wordmark.
+/// Silent looping hero animation on the Features screen.
 struct VexoraBrandAnimationView: View {
-    @Environment(\.scenePhase) private var scenePhase
     @State private var player = AVQueuePlayer()
     @State private var looper: AVPlayerLooper?
-    @State private var visibleLetters = 0
-    private let brand = Array("Vexora Pro")
 
     var body: some View {
-        ZStack(alignment: .bottomLeading) {
+        ZStack {
             LoopingVideoLayer(player: player)
-                .background(Color(red: 0.035, green: 0.055, blue: 0.085))
+                .background(Color.black)
                 .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-            LinearGradient(
-                colors: [.clear, Color.black.opacity(0.42)],
-                startPoint: .center,
-                endPoint: .bottom
-            )
-            HStack(spacing: 0) {
-                ForEach(Array(brand.enumerated()), id: \.offset) { index, letter in
-                    Text(String(letter))
-                        .opacity(index < visibleLetters ? 1 : 0.12)
-                        .foregroundStyle(Color(red: 0.82, green: 0.90, blue: 0.98))
-                }
-            }
-            .font(.system(size: 23, weight: .semibold, design: .rounded))
-            .tracking(0.6)
-            .padding(.horizontal, 18)
-            .padding(.bottom, 14)
             RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .stroke(Color(red: 0.50, green: 0.70, blue: 0.88).opacity(0.28), lineWidth: 1)
+                .stroke(Color.purple.opacity(0.72), lineWidth: 1)
                 .allowsHitTesting(false)
         }
-        .aspectRatio(900.0 / 420.0, contentMode: .fit)
-        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .onAppear { startPlayback() }
-        .onChange(of: scenePhase) { phase in
-            if phase == .active {
-                startPlayback()
-            } else {
-                player.pause()
-            }
-        }
-        .onDisappear { player.pause() }
-        .accessibilityLabel("Vexora Pro animated brand video")
-    }
-
-    private func startPlayback() {
-        if looper == nil,
-           let url = Bundle.main.url(forResource: "VexoraProLoop", withExtension: "mp4") {
+        .aspectRatio(16.0 / 9.0, contentMode: .fit)
+        .frame(maxWidth: 360)
+        .shadow(color: .purple.opacity(0.18), radius: 14, y: 4)
+        .onAppear {
+            guard looper == nil,
+                  let url = Bundle.main.url(forResource: "VexoraProLoop", withExtension: "mp4") else { return }
             let item = AVPlayerItem(url: url)
             looper = AVPlayerLooper(player: player, templateItem: item)
             player.isMuted = true
+            player.play()
         }
-        player.play()
-        visibleLetters = 0
-        Task { @MainActor in
-            for index in 1...brand.count {
-                try? await Task.sleep(nanoseconds: 95_000_000)
-                withAnimation(.easeOut(duration: 0.18)) {
-                    visibleLetters = index
-                }
-            }
+        // Do not pause on navigation push: the hero animation keeps running
+        // while a Project section is opened from the same Features stack.
+        .accessibilityLabel("Vexora Pro cyber cat animation")
+    }
+}
+
+/// Looping animation shown at the top of every Project section detail page.
+struct VexoraSectionAnimationView: View {
+    @State private var player = AVQueuePlayer()
+    @State private var looper: AVPlayerLooper?
+
+    var body: some View {
+        ZStack {
+            LoopingVideoLayer(player: player)
+                .background(Color.black)
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .stroke(Color.purple.opacity(0.68), lineWidth: 1)
+                .allowsHitTesting(false)
         }
+        .aspectRatio(16.0 / 9.0, contentMode: .fit)
+        .frame(maxWidth: .infinity)
+        .shadow(color: .purple.opacity(0.16), radius: 12, y: 3)
+        .onAppear {
+            guard looper == nil,
+                  let url = Bundle.main.url(forResource: "VexoraSectionLoop", withExtension: "mp4") else { return }
+            let item = AVPlayerItem(url: url)
+            looper = AVPlayerLooper(player: player, templateItem: item)
+            player.isMuted = true
+            player.play()
+        }
+        .accessibilityLabel("Vexora Pro patch activation cat animation")
     }
 }
 
@@ -74,13 +67,16 @@ private struct LoopingVideoLayer: UIViewRepresentable {
 
     func makeUIView(context: Context) -> PlayerContainerView {
         let view = PlayerContainerView()
+        view.backgroundColor = .black
         view.playerLayer.player = player
-        view.playerLayer.videoGravity = .resizeAspectFill
+        // Fit the complete frame. Never crop or zoom the generated artwork.
+        view.playerLayer.videoGravity = .resizeAspect
         return view
     }
 
     func updateUIView(_ uiView: PlayerContainerView, context: Context) {
         uiView.playerLayer.player = player
+        uiView.playerLayer.videoGravity = .resizeAspect
     }
 }
 
