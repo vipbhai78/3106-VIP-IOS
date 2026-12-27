@@ -194,20 +194,11 @@ struct FileFavoriteRow: View {
 extension FileFavorite {
     var destination: FileBrowserDestination {
         let container = FileFavoriteContainerRoot.containerPath(for: path) ?? path
-        let rootPath = FileBrowserView.normalizedBrowserPath(container)
-        let startPath = FileBrowserView.normalizedBrowserPath(path)
-        var st = stat()
-        let rootIsRealDir = !rootPath.isEmpty
-            && lstat(rootPath, &st) == 0
-            && (st.st_mode & S_IFMT) == S_IFDIR
-            && FileEditSafetyPolicy.blockedReason(for: rootPath) == nil
-        let valid = rootIsRealDir && FileBrowserView.isPathContained(startPath, inside: rootPath)
         return FileBrowserDestination(
-            containerPath: valid ? rootPath : (rootIsRealDir ? rootPath : path),
-            startPath: valid ? startPath : (rootIsRealDir ? rootPath : path),
+            containerPath: container,
+            startPath: path,
             title: name,
-            bundleID: nil,
-            readOnly: !valid || FileEditSafetyPolicy.blockedReason(for: rootPath) != nil
+            bundleID: nil
         )
     }
 }

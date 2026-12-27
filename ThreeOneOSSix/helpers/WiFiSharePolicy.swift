@@ -63,47 +63,14 @@ enum WiFiSharePolicy {
         return "Basic " + Data(raw.utf8).base64EncodedString()
     }
 
-    /// Constant-time over the header and over the decoded PIN. Comparing with
-    /// `==` on a secret lets a local attacker time the response and recover
-    /// the PIN digit by digit. The username is not a secret, so it is matched
-    /// case-insensitively (and may be left blank, which some browser password
-    /// managers send).
+    /// Constant-time over the header: comparing with `==` on a secret lets a
+    /// local attacker time the response and recover the PIN digit by digit.
     static func isAuthorized(header: String?, pin: String) -> Bool {
-        guard !pin.isEmpty, let header else { return false }
-        let trimmed = header.trimmingCharacters(in: .whitespacesAndNewlines)
-
-        // Fast path: the exact token shown by the app.
+        guard let header else { return false }
         let expected = expectedAuthorization(pin: pin)
-        if constantTimeEqual(trimmed, expected) {
-            return true
-        }
-
-        guard trimmed.count >= 6,
-              trimmed.prefix(5).caseInsensitiveCompare("Basic") == .orderedSame,
-              trimmed.dropFirst(5).first == " " else {
-            return false
-        }
-        let encoded = String(trimmed.dropFirst(6)).trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let data = Data(base64Encoded: encoded),
-              let decoded = String(data: data, encoding: .utf8),
-              let separator = decoded.firstIndex(of: ":") else {
-            return false
-        }
-        let user = String(decoded[decoded.startIndex..<separator])
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        let password = String(decoded[decoded.index(after: separator)...])
-        guard user.isEmpty || user.caseInsensitiveCompare(username) == .orderedSame else {
-            return false
-        }
-        return constantTimeEqual(password, pin)
-    }
-
-    private static func constantTimeEqual(_ lhs: String, _ rhs: String) -> Bool {
-        let left = Array(lhs.utf8)
-        let right = Array(rhs.utf8)
-        guard left.count == right.count else { return false }
+        guard header.count == expected.count else { return false }
         var diff: UInt8 = 0
-        for (a, b) in zip(left, right) {
+        for (a, b) in zip(header.utf8, expected.utf8) {
             diff |= a ^ b
         }
         return diff == 0
@@ -130,38 +97,7 @@ enum WiFiSharePolicy {
         guard candidatePath == rootPath || candidatePath.hasPrefix(rootPath + "/") else {
             return nil
         }
-        // Also contain after following symlinks: a link inside the shared root
-        // must not expose a file or destination folder outside that root.
-        let resolvedRoot = root.resolvingSymlinksInPath().standardizedFileURL.path
-        let resolvedCandidate = candidate.resolvingSymlinksInPath().standardizedFileURL.path
-        guard isResolvedPath(resolvedCandidate, withinRoot: resolvedRoot) else {
-            return nil
-        }
         return candidate
-    }
-
-    /// Pure component-boundary containment check for already resolved paths.
-    static func isResolvedPath(_ path: String, withinRoot root: String) -> Bool {
-        let cleanRoot = (root as NSString).standardizingPath
-        let cleanPath = (path as NSString).standardizingPath
-        guard cleanRoot != "/", !cleanRoot.isEmpty else { return false }
-        return cleanPath == cleanRoot || cleanPath.hasPrefix(cleanRoot + "/")
-    }
-
-    // MARK: - HTTP security headers (upstream f449d10)
-
-    /// Returns complete header lines without CRLF. Callers own Cache-Control
-    /// and Content-Length so no duplicate/conflicting headers are emitted.
-    static func securityHeaderLines(forHTML: Bool) -> [String] {
-        let policy = forHTML
-            ? "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
-            : "default-src 'none'; frame-ancestors 'none'"
-        return [
-            "X-Content-Type-Options: nosniff",
-            "X-Frame-Options: DENY",
-            "Referrer-Policy: no-referrer",
-            "Content-Security-Policy: \(policy)",
-        ]
     }
 
     // MARK: - Upload naming

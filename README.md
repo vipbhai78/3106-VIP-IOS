@@ -18,15 +18,15 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 当前版本 | **3.2.13**（正式版，build 42） |
-| 当前发布 | **v3.2.13**（build 42，2026-12-24：新增 hotd0g 后端（27.3 `24C` 系真实探针门控与 `local-swap` 授权）、个性定制工坊与全局功能搜索、深度维护与诊断工具，并全面加固 MG 防白苹果写盘与内核链防重启；SHA256 以 `dist/SHA256SUMS.txt` 为准） |
-| 上一版本 | **v3.2.12**（build 40，2026-11-27：开屏广告缓存锁死页重做、自定义路径与批量恢复；SHA256 以 `dist/SHA256SUMS.txt` 为准） |
-| 支持系统 | iOS 17.0–18.7.1（内核链限精确 build+SoC 白名单） · 26.0–26.6.1（另 26.6.2 限 `23G90`） · 26.7–26.7.3 · 27.0–27.2 · 27.3 beta 1（`24C5037i`） · 27.3.0 `24C` 系 build（`24C69` 已验证，其余合法 `24C` build 走真实探针门控） |
-| 访问后端 | kernel / `bad_query` / `worse_query` / `hotd0g`（按系统版本自动选择） |
+| 当前版本 | **3.2.8**（正式版） |
+| 当前发布 | **v3.2.8**（build 33，2026-11-20：沙箱访问缓存自愈（修复未识别容器/清理只统计自身）+ 设置页“重置访问缓存”；地区改为 RegionInfoFromSysconfig 优先并显示双键与修改模式；MobileGestalt CacheData 槽位读取（音频/快门/健康/AI 开关真实状态与写入）；伪监管残留体检与资产铭牌；更新弹窗改为「取消 / 更新」；A10 常量修正。SHA256 以 `dist/SHA256SUMS.txt` 为准） |
+| 上一版本 | **v3.2.7**（build 26，2026-11-19：单页引导、韩语、SQLite 旁路文件、plist 日期/体积、A10+iOS17 拒绝、越狱检测、regionInfo 双键、区域 15 项、Wi-Fi 互传、chmod、显式 Unlock；SHA256 以 `dist/SHA256SUMS.txt` 为准） |
+| 支持系统 | iOS 17.0–18.7.1 · 26.0–26.6.1 · 26.7–26.7.2 · 27.0–27.2 · 27.3 beta 1（按 build 号校验，`24C5037i`） |
+| 访问后端 | kernel / `bad_query` / `worse_query`（按系统版本自动选择） |
 | 界面语言 | 简体中文 · English · Tiếng Việt · 한국어 |
 | 签名要求 | iOS 26.7+ / 27.x 需要 App Group entitlement |
 | Bundle ID | `com.qingtang.3106` |
-| 仓库 | <https://github.com/QuinnTangO/3106> · 更新与下载 <https://gitee.com/tangzhanyuan/3106> |
+| 仓库 | <https://github.com/QuinnTang74/3106.git> |
 
 ## 功能
 
@@ -34,11 +34,10 @@
 | --- | --- |
 | MobileGestalt 卡片页 | Erosion 风格：暂存开关 + 右上“应用”统一写入、Apple 智能四要素体检（配置 vs 真机对比）、一键恢复原厂、31 条预设（显示/设备/iPad/智能/高级）、锁定态与出厂基线保护 |
 | CacheExtra 字段编辑器 | 8 种类型（含 Array/Dictionary XML 片段）、搜索/增删改、plist 导入导出、类型保真 |
-| 开屏广告缓存 | 按应用内置路径 + 浅层 SDK 扫描定位开屏广告素材；清空后目录 `0555` + `.erosion_adlock` `0444` 防重建，配置文件写最小合法空内容后 `0444`；支持白名单、自定义路径、定位高亮、一键全锁/全部恢复 |
-| 区域与 Siri AI | 区域三元组 + 监管型号（已核实机型表）、原生 Siri AI、物理硬件身份救援、防重启反弹（旧机型全机身份伪装实验已停用） |
+| 区域与 Siri AI | 区域三元组 + 监管型号（已核实机型表）、原生 Siri AI / 实验模式、防重启反弹 |
 | 任意文件替换 | 选应用→逐级浏览容器目录→选文件→可选备份→替换；替换记录持久化、一键恢复备份、预设保存一键选用；受保护系统路径护栏 |
 | 通知音替换 | 按应用维护通知音路径表（手动输入），选自定义音频（aiff/aif/caf/m4a/wav ≤20MB）替换；自动备份 + 替换记录一键恢复；`.data` 选择器兜底，侧载包可选音频 |
-| 监管模式 | Supervised Mode 状态审计与虚假监管清理（零售机永久禁止开启 `IsSupervised=true`，防 Setup Assistant 403 循环） |
+| 监管模式 | Supervised Mode 开关（ConfigurationProfiles，MDM 警告 + 风险确认） |
 | 应用存档备份 | Documents + Library/Preferences 打包 `.3106save`，重装后按 bundleID 重匹配容器还原 |
 | 备份 tab（一级页） | 自动备份说明、快照总览、全量备份 `.3106fullbackup`（含清单、一键恢复）、存档预览、操作时间线 |
 | 清理器 | 安全纵深（16 条黑名单 + dev/ino 身份重校验 + 三段确认门）、测量预算制 + 增量缓存、逐应用进度、累计统计 |
@@ -62,10 +61,6 @@
 
 | 版本 | 主要内容 |
 | --- | --- |
-| **3.2.13** | hotd0g 后端与 `local-swap` 授权加固、个性定制工坊与全局搜索、铃声/APFS 暂存/分流与三类诊断工具、全链路防白苹果与内核防 panic 加固 |
-| **3.2.12** | 广告锁页面按参考项目重做（概览卡、应用分组、行内操作、批量菜单）；26 应用 / 65 路径 + SDK 扫描、防重建锁、白名单、自定义路径、批量恢复；自签名文件选择改用 UIKit 选择器；缓存清理器跳过锁目录；iPhone 15+/现代 iPad 电池预设保护；Wi-Fi 用户名留空/大小写兼容；项目地址展示 GitHub，更新下载仍走 Gitee |
-| **3.2.11** | 更新检查整体迁到 Gitee（静态 `update.json` + Releases API，兼容无 `html_url` 的响应）；设置页仓库入口与四语文案改为 Gitee；新增 IOSurface UAF 可用性只读探测 |
-| **3.2.10** | 更新检查 403 修复：静态 `update.json` 探测 + IPA 直链 + API 403 兜底 |
 | **3.2.8** | 沙箱访问缓存自愈（未识别容器/清理只统计自身）、设置页“重置访问缓存”、地区 sysconfig 优先与双键显示、CacheData 槽位状态与写入、影像与健康/实验性开关、伪监管体检、资产铭牌、更新弹窗「取消 / 更新」、A10 常量修正 |
 | **3.2.7** | 首次启动重做（单页引导 + 跟随本机语言 + 覆盖安装不再重弹）、韩语第五语言、SQLite 恢复同步处理 `-wal`/`-shm`、plist 日期不再静默舍入与超大文件拒载、A10 + iOS 17 内核链拒绝、越狱环境检测、`regionInfo` 双键修复、区域 1→15、Wi-Fi HTTP 互传、chmod 权限编辑、显式 Unlock 屏 |
 | **3.2.6** | iOS 27 写入失败专项：修复修改/复制粘贴/替换全部失败且错误被吞、无法归因的问题——授权链四处单点加固（lstat 非致命化、flags 5 候选+版本隔离+轮询自愈、token 写探针、真实 probe）、失败码诊断透传（文件页横幅 + 设置页沙盒诊断 + 一键导出）、写遇权限拒绝自动清令牌重授权重试一次、LS 布局表 27.3 候选 |
@@ -121,23 +116,16 @@
 ### 区域与 Siri AI
 
 - 区域三元组（LL/A）+ 监管型号自动匹配（已核实机型表）；只写设备已有键防重启反弹。
-- 原生 Siri AI（不伪装硬件）；提供「恢复真实硬件身份」救援（仅回写物理身份键，保留其他设置与当前缓存布局）；旧机型全机身份伪装实验已停用。
+- 原生 Siri AI（不伪装硬件）/ 实验模式（伪装 + SiriMode=2，iOS 27+，未知机型拒绝）。
 - 出厂基线保护：Audio Intelligence 出厂为 false，强开会破坏照片高质量消除（Erosion-CN v0.8.5 真机验证）。
 
 ### 系统级与清理器
 
-- 监管模式状态审计与虚假监管关闭/清理（零售机禁止开启）；应用存档备份；系统容器快捷入口。
+- 监管模式（Supervised Mode）开关；应用存档备份；系统容器快捷入口。
 - 清理器安全纵深：16 条受保护路径黑名单、(dev,ino) 身份重校验、三段确认门；测量预算制 + 增量缓存；逐应用清理进度；累计统计。
 - 扫描提速：MCM 并行激活、lsd 目录并行探测、pathleak 动态上界、扫描诊断日志（watchdog）。
 - 软件源：AltGallery 唯一默认源（AltStore 格式适配器），IPA 下载后交分享面板签名。
 - 更新检查：启动自动 + 回到前台 5 分钟节流 + 设置页手动；弹窗按钮「取消 / 更新」；风险体系：三段式说明 + 全屏红色确认 + 版本受限红字横幅。
-
-### 个性定制工坊与深度维护工具（3.2.13 新增）
-
-- 「功能」首页新增常驻全局搜索框（覆盖原有功能与全部新工具，支持中英文/越南语去音标关键词），新增二级页「个性定制工坊」聚合定制入口。
-- 新并入：钱包卡面裁剪与配色、状态栏覆盖（经典结构/iOS 27 archive）、液态玻璃与 Metal HUD/系统开关、相机偏好开关、锁屏密码键位主题（与拨号键盘分段整合）、自定义桌面图标（WebClip）与本地主屏幕排序分组/多命名快照、桌面红点角标 SQL 读写与快捷指令、隔空投送永久所有人、手表跨版配对、CarPlay `.cpbitmap` 壁纸、通话录音提示音静音、白名单设置导入导出。
-- 深度维护与诊断新增：广告智能嗅探与自定义规则增量同步、深度应用瘦身、铃声 `.m4r` 制作直写、APFS CoW 暂存舱备份（事务回滚）、跨容器分流规则注入与 Safari 书签导出、语音备忘录无损打包与模型缓存统计、AI 三通道诊断、电池 Powerlog 遥测、崩溃与内核 Panic `.ips` 分类解析。
-- hotd0g 新增 `local-swap` 本地锚点路径授权（Library 优先）与 VoiceShortcuts `4097` 中断快速失败（独立 `-4097` 错误码与短时冷却，不打乱 `-8`/`-12` 等既有语义）。
 
 ### 已知限制
 
@@ -151,14 +139,10 @@
 | --- | --- | --- |
 | iOS 17 | 17.0–17.7.x | 内核链路 |
 | iOS 18 | 18.0–18.7.1 | 内核链路（18.7.2 起 Apple 已修补 CVE-2025-43520，不可支持） |
-| iOS 26 | 26.0–26.6.1 | `bad_query`（非容器 `Library`/`Media` 路径在探针通过时可回退 `hotd0g`） |
-| iOS 26 | 26.6.2（仅 `23G90`） | `worse_query`（精确 build + 真实读写探针） |
-| iOS 26 | 26.7–26.7.3 | `worse_query` |
+| iOS 26 | 26.0–26.6.1 | `bad_query` |
+| iOS 26 | 26.7–26.7.2 | `worse_query` |
 | iOS 27 | 27.0–27.2 | `worse_query` |
 | iOS 27 | 27.3 beta 1（`24C5037i`） | `worse_query`（按 build 号白名单校验；beta 2 起已被 Apple 修补） |
-| iOS 27 | 27.3.0 `24C` 系 build（已验证 `24C69`，含 `24C5049d` 等） | `hotd0g`（合法 `24C` build 可进入，由运行时真实 open/写探针决定可用性、失败关闭；只覆盖 `/private/var/mobile/{Containers,Media,Library}`，不含 SystemGroup） |
-
-> iOS 17/18 内核链仅放行精确 build + SoC 白名单；一旦 OOB 污染开始后失败将锁定重试直至设备真正重启（通过 `kern.boottime` 校验），防止重复尝试触发内核 panic。
 
 > iOS 17/18 仍需手动启用内核链路；iOS 26/27 不涉及内核漏洞。System Data 在 iOS 27 上仅可列目录。
 
@@ -179,20 +163,17 @@
 | --- | --- |
 | 无签名构建 | `xcodebuild -project ThreeOneOSSix.xcodeproj -scheme 3106 -configuration Release -sdk iphoneos CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build` |
 | 策略测试 | `bash Tests/run_policy_tests.sh` |
-| 产物目录 | `dist/`，当前文件名 `3106-3.2.11-unsigned.ipa`，校验值以 `dist/SHA256SUMS.txt` 为准 |
+| 产物目录 | `dist/`，当前文件名 `3106-3.2.8-unsigned.ipa`，校验值以 `dist/SHA256SUMS.txt` 为准 |
 
-## 下载与更新检查
+## 下载
 
-应用内「检查更新」与下载走 **Gitee**；GitHub 为项目主页与 IPA 镜像备份：
+正式版发布在 GitHub Releases：
 
-- 正式发布：<https://gitee.com/tangzhanyuan/3106/releases>
-- 更新清单：<https://gitee.com/tangzhanyuan/3106/raw/3106/update.json>
-- 当前正式版安装包：`3106-3.2.13-unsigned.ipa` / build 42，SHA256 以 `dist/SHA256SUMS.txt` 与 Release 附件 `SHA256SUMS.txt` 为准
-- GitHub Releases 仅作项目主页与 IPA 备份镜像，不参与应用内更新检查。
+<https://github.com/QuinnTang74/3106/releases>
 
 发布资产为未签名 IPA，需要按上面的签名方式自行签名后安装。
 
-iOS 17/18 内核链仅在精确 build 与芯片白名单内运行；若上次内核尝试状态未完全清理，会锁定重试直至重启设备。升级覆盖安装后不会再重弹引导页。
+当前版本：`3106-3.2.8-unsigned.ipa` / build 33。iOS 17/18 首次进入需在主界面顶部点「解锁」手动执行一次内核链；升级覆盖安装后不会再重弹引导页。
 
 ## 开源协议与商用说明
 

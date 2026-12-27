@@ -17,8 +17,6 @@ struct GestaltFieldEditorView: View {
     @State private var showImporter = false
     @State private var hasLoaded = false
     @State private var importSummary: ImportSummary?
-    @State private var blockedImportKeys: [String] = []
-    @State private var pendingRemoval: GestaltFieldEntry?
 
     private static let plistType = UTType(filenameExtension: "plist") ?? .data
 
@@ -32,31 +30,16 @@ struct GestaltFieldEditorView: View {
             text: .init(get: { searchText }, set: { searchText = $0 }),
             placement: .navigationBarDrawer(displayMode: .always)
         )
-        .confirmationDialog(
-            language.text("gestalt.field.remove"),
-            isPresented: Binding(
-                get: { pendingRemoval != nil },
-                set: { if !$0 { pendingRemoval = nil } }
-            ),
-            titleVisibility: .visible
-        ) {
-            Button(language.text("gestalt.field.remove"), role: .destructive) {
-                if let entry = pendingRemoval {
-                    pendingRemoval = nil
-                    removeEntry(entry)
-                }
-            }
-            Button(language.text("common.cancel"), role: .cancel) {
-                pendingRemoval = nil
-            }
-        }
         .navigationTitle(language.text("gestalt.field.title"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItemGroup(placement: .navigationBarTrailing) {
                 Menu {
-                    // Adding brand-new CacheExtra keys is permanently refused
-                    // by policy (iOS 27 anti-bounce rule); no Add UI entry.
+                    Button {
+                        showAddSheet = true
+                    } label: {
+                        Label(language.text("gestalt.field.add"), systemImage: "plus")
+                    }
                     Button {
                         exportPlist()
                     } label: {
@@ -132,11 +115,6 @@ struct GestaltFieldEditorView: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                 }
-                if !blockedImportKeys.isEmpty {
-                    Text("\(language.text("gestalt.field.blocked_keys")): \(blockedImportKeys.joined(separator: ", "))")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
             }
         }
     }
@@ -172,7 +150,7 @@ struct GestaltFieldEditorView: View {
                 }
                 .contextMenu {
                     Button(role: .destructive) {
-                        pendingRemoval = entry
+                        removeEntry(entry)
                     } label: {
                         Label(language.text("gestalt.field.remove"), systemImage: "trash")
                     }
@@ -228,16 +206,6 @@ struct GestaltFieldEditorView: View {
 
     private func saveEntry(key: String, kindText: String, text: String) {
         guard let kind = GestaltValueKind(rawValue: kindText) else { return }
-        guard entries.contains(where: { $0.key == key }) else {
-            activeAlert = .message(language.text("gestalt.field.add_key_blocked"))
-            return
-        }
-        guard !GestaltBootSafetyPolicy.isFieldEditorBlockedKey(key) else {
-            activeAlert = .message(language.errorText(
-                GestaltPresetError.blockedByBootSafety(key: key)
-            ))
-            return
-        }
         isBusy = true
         DispatchQueue.global(qos: .userInitiated).async {
             do {
@@ -247,49 +215,7 @@ struct GestaltFieldEditorView: View {
                     guard var cacheExtra = root["CacheExtra"] as? [String: Any] else {
                         throw GestaltPresetError.missingCacheExtra
                     }
-                    guard let existing = cacheExtra[key] else {
-                        throw FieldEditRefusal.addKeyBlocked
-                    }
                     let value = try kind.parse(text)
-                    guard GestaltPlistMerge.valueTypesCompatible(existing, value) else {
-                        throw GestaltPresetError.unsupportedValueType(key: key)
-                    }
-
-                    let machine = gestaltDeviceMachine()
-                    let osMajor = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
-                    let existingBool = (existing as? NSNumber).flatMap {
-                        GestaltPlistMerge.isBoolean($0) ? $0.boolValue : nil
-                    }
-                    let incomingBool: Bool? = {
-                        guard let n = value as? NSNumber, GestaltPlistMerge.isBoolean(n) else { return nil }
-                        return n.boolValue
-                    }()
-                    let decision: GestaltBootDecision
-                    if GestaltBootSafetyPolicy.classify(key) == .bootCapability {
-                        guard let requestedBool = incomingBool else {
-                            throw GestaltPresetError.blockedByBootSafety(key: key)
-                        }
-                        decision = GestaltBootSafetyPolicy.decideFieldEdit(
-                            key: key, exists: true, currentValue: existingBool,
-                            requested: requestedBool, valueIsBoolean: true,
-                            machine: machine, osMajor: osMajor
-                        )
-                    } else {
-                        decision = GestaltBootSafetyPolicy.decideFieldEdit(
-                            key: key, exists: true, currentValue: existingBool,
-                            requested: false, valueIsBoolean: incomingBool != nil,
-                            machine: machine, osMajor: osMajor
-                        )
-                    }
-                    guard case .allow = decision else {
-                        throw GestaltPresetError.blockedByBootSafety(key: key)
-                    }
-                    if GestaltBootSafetyPolicy.classify(key) == .runtime {
-                        guard case .allow = GestaltBootSafetyPolicy.decideValueWrite(key: key) else {
-                            throw GestaltPresetError.blockedByBootSafety(key: key)
-                        }
-                    }
-
                     cacheExtra[key] = value
                     root["CacheExtra"] = cacheExtra
                     try GestaltPlistIO.writeRoot(root, reason: "field-edit:\(key)")
@@ -310,10 +236,6 @@ struct GestaltFieldEditorView: View {
     }
 
     private func removeEntry(_ entry: GestaltFieldEntry) {
-        guard GestaltBootSafetyPolicy.canRemoveFieldKey(entry.key) else {
-            activeAlert = .message(language.text("gestalt.field.remove_key_blocked"))
-            return
-        }
         isBusy = true
         DispatchQueue.global(qos: .userInitiated).async {
             do {
@@ -321,9 +243,6 @@ struct GestaltFieldEditorView: View {
                     var root = try GestaltPlistIO.readRoot()
                     guard var cacheExtra = root["CacheExtra"] as? [String: Any] else {
                         throw GestaltPresetError.missingCacheExtra
-                    }
-                    guard GestaltBootSafetyPolicy.canRemoveFieldKey(entry.key) else {
-                        throw FieldEditRefusal.removeKeyBlocked
                     }
                     cacheExtra.removeValue(forKey: entry.key)
                     root["CacheExtra"] = cacheExtra
@@ -398,30 +317,15 @@ struct GestaltFieldEditorView: View {
                 // a stale root between our read and the verified write.
                 let merged = try GestaltPlistIO.withExclusiveAccess {
                     let snapshot = try GestaltPlistIO.readRootWithFormat()
-                    // Import is a policy-filtered patch, never a root/layout
-                    // overwrite: runtime-library UUID, CacheData byteCount and
-                    // CacheVersion must match; mergingFieldImport filters each
-                    // key (identity / InternalBuild / SiriMode / DeviceClass /
-                    // absent keys / incompatible types) and reports blocked.
-                    try GestaltPlistIO.validateImportedRootCompatibility(
-                        imported, againstCurrent: snapshot.root
-                    )
                     let result = try GestaltPlistMerge.mergingFieldImport(
-                        current: snapshot.root,
-                        imported: imported,
-                        machine: gestaltDeviceMachine(),
-                        osMajor: ProcessInfo.processInfo.operatingSystemVersion.majorVersion
+                        current: snapshot.root, imported: imported
                     )
-                    guard !result.overwritten.isEmpty else {
-                        throw FieldEditRefusal.noImportableKeys(blocked: result.blocked)
-                    }
                     try GestaltPlistIO.writeRoot(
                         result.root, reason: "field-import", format: snapshot.format
                     )
                     return result
                 }
                 DispatchQueue.main.async {
-                    blockedImportKeys = merged.blocked
                     importSummary = .init(
                         overwritten: merged.overwritten.count,
                         skipped: merged.skipped.count,
@@ -467,20 +371,6 @@ private struct ImportSummary {
     let overwritten: Int
     let skipped: Int
     let preserved: Int
-}
-
-enum FieldEditRefusal: Error, LocalizedError {
-    case addKeyBlocked
-    case removeKeyBlocked
-    case noImportableKeys(blocked: [String])
-
-    var errorDescription: String? {
-        switch self {
-        case .addKeyBlocked: return "gestalt.field.add_key_blocked"
-        case .removeKeyBlocked: return "gestalt.field.remove_key_blocked"
-        case .noImportableKeys: return "gestalt.field.import_none_allowed"
-        }
-    }
 }
 
 private enum GestaltFieldImportError: LocalizedError {

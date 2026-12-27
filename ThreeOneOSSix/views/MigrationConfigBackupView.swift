@@ -34,19 +34,10 @@ struct MigrationConfigBackupView: View {
                 exportPackage(from: source)
             }
         }
-        .sheet(isPresented: $showImporter) {
-            FileDocumentPicker(
-                allowedContentTypes: [
-                    UTType(filenameExtension: MigrationConfigBackupService.packageExtension) ?? .data
-                ],
-                copiesSelectedDocument: true,
-                allowsMultipleSelection: false,
-                onSelection: { result in
-                    showImporter = false
-                    importPackage(result)
-                },
-                onCancel: { showImporter = false }
-            )
+        .fileImporter(isPresented: $showImporter,
+                      allowedContentTypes: [UTType(filenameExtension: MigrationConfigBackupService.packageExtension) ?? .data],
+                      allowsMultipleSelection: false) { result in
+            importPackage(result)
         }
         .sheet(isPresented: $showShare) {
             if let url = exportURL {

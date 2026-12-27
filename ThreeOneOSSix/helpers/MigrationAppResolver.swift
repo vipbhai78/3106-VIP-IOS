@@ -14,29 +14,6 @@ enum MigrationAppResolver {
         /// Grant handles to release when the task ends (may be empty when
         /// the backend needs no grants).
         let grants: [Int64]
-        /// Fresh InstalledApp values whose containerPath matches the granted
-        /// paths above — always pass these (not stale picker structs) to
-        /// engine.prepare / pre-snapshot.
-        let freshSource: InstalledApp
-        let freshTarget: InstalledApp
-
-        init(sourceBundleID: String, targetBundleID: String,
-             sourcePath: String, targetPath: String, grants: [Int64],
-             freshSource: InstalledApp? = nil, freshTarget: InstalledApp? = nil) {
-            self.sourceBundleID = sourceBundleID
-            self.targetBundleID = targetBundleID
-            self.sourcePath = sourcePath
-            self.targetPath = targetPath
-            self.grants = grants
-            self.freshSource = freshSource ?? InstalledApp(
-                bundleID: sourceBundleID, name: sourceBundleID,
-                containerPath: sourcePath, version: "", icon: nil
-            )
-            self.freshTarget = freshTarget ?? InstalledApp(
-                bundleID: targetBundleID, name: targetBundleID,
-                containerPath: targetPath, version: "", icon: nil
-            )
-        }
 
         func release() {
             for grant in grants where grant >= 0 {
@@ -64,14 +41,9 @@ enum MigrationAppResolver {
         if sourceGrant >= 0 { grants.append(sourceGrant) }
         let targetGrant = ContainerStore.grantContainerAccess(targetPath)
         if targetGrant >= 0 { grants.append(targetGrant) }
-        if sourceGrant < 0 || targetGrant < 0 {
-            log("migration: container root grant unavailable (source=\(sourceGrant), target=\(targetGrant))")
-        }
 
-        let canonicalSource = MigrationPathMath.canonicalContainerPath(sourcePath)
-        let canonicalTarget = MigrationPathMath.canonicalContainerPath(targetPath)
         return ResolvedPair(sourceBundleID: sourceBundleID, targetBundleID: targetBundleID,
-                            sourcePath: canonicalSource, targetPath: canonicalTarget,
+                            sourcePath: sourcePath, targetPath: targetPath,
                             grants: grants)
     }
 

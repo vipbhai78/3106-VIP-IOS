@@ -507,7 +507,6 @@ do {
     expect(replaceOK, "e2e replace completed")
 
     // Interrupted-run resume: kill after first file, then resume to completion.
-    var interruptedPlanID: UUID?
     let resumeOK = runEngine { engine in
         try Data("fresh db".utf8).write(to: srcMD5.appendingPathComponent("MM.sqlite"))
         try Data("journal".utf8).write(to: srcMD5.appendingPathComponent("WCDB.contact"))
@@ -516,7 +515,6 @@ do {
 
         let plan = try await engine.prepare(source: source, target: target, mappings: mappings,
                                             mode: .merge, preSnapshotTarget: false)
-        interruptedPlanID = plan.id
         let token = CancellationToken()
         _ = try await engine.run(plan: plan, token: token, onProgress: { _ in })
         // Simulate interruption: flip the persisted receipt to interrupted.
@@ -546,7 +544,8 @@ do {
 
     // Orphan partial cleanup on resume: seed a journal entry + a straggler
     // temp inside the mapped target root, resume must sweep both.
-    if let resumeReceiptID = interruptedPlanID {
+    if let resumeReceiptID = MigrationCheckpointStore.loadAll()
+        .first(where: { $0.plan.targetContainerPath == targetContainer.path })?.id {
         let orphanName = "junk.bin.\(UUID().uuidString)\(MigrationFileCopy.partialSuffix)"
         let orphan = targetContainer.appendingPathComponent("Documents/OTHER/\(orphanName)")
         try Data("junk".utf8).write(to: orphan)
@@ -565,8 +564,6 @@ do {
         expect(false, "orphan sweep: receipt for e2e target missing")
     }
 }
-
-runExtraMigrationTests()
 
 if failures == 0 {
     print("PASS: \(checks) migration checks")

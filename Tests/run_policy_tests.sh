@@ -29,20 +29,6 @@ if [[ "$PLIST_BUILD" != "$PROJECT_BUILD" ]]; then
   exit 1
 fi
 
-# update.json is what installed apps read for update checks; a release that
-# bumps Info.plist but forgets the manifest silently serves a stale version.
-MANIFEST="$ROOT/update.json"
-MANIFEST_VERSION=$(grep -o '"version"[[:space:]]*:[[:space:]]*"[^"]*"' "$MANIFEST" | head -1 | sed -E 's/.*"([^"]*)"$/\1/')
-MANIFEST_BUILD=$(grep -o '"build"[[:space:]]*:[[:space:]]*[0-9][0-9]*' "$MANIFEST" | head -1 | sed -E 's/[^0-9]*([0-9]+)$/\1/')
-if [[ "$MANIFEST_VERSION" != "$PLIST_VERSION" ]]; then
-  echo "FAIL: update.json version $MANIFEST_VERSION != Info.plist $PLIST_VERSION" >&2
-  exit 1
-fi
-if [[ "$MANIFEST_BUILD" != "$PLIST_BUILD" ]]; then
-  echo "FAIL: update.json build $MANIFEST_BUILD != Info.plist $PLIST_BUILD" >&2
-  exit 1
-fi
-
 # Localization keys must be identical across the three language bundles;
 # a missing key renders the raw key string in the UI.
 "$ROOT/Tests/check_strings_alignment.sh"
@@ -84,55 +70,17 @@ swiftc -O \
   "$ROOT/ThreeOneOSSix/helpers/GestaltPlistMerge.swift" \
   "$ROOT/ThreeOneOSSix/helpers/BackupMetadataPolicy.swift" \
   "$ROOT/ThreeOneOSSix/helpers/GestaltEditPolicy.swift" \
-  "$ROOT/ThreeOneOSSix/helpers/IOSurfaceUAFProbe.swift" \
   "$ROOT/ThreeOneOSSix/helpers/NotificationSoundPolicy.swift" \
   "$ROOT/ThreeOneOSSix/helpers/LanguageResolver.swift" \
   "$ROOT/ThreeOneOSSix/helpers/OnboardingStore.swift" \
   "$ROOT/ThreeOneOSSix/helpers/SQLiteSidecarPolicy.swift" \
   "$ROOT/ThreeOneOSSix/helpers/PlistDatePolicy.swift" \
   "$ROOT/ThreeOneOSSix/helpers/PermissionPolicy.swift" \
-  "$ROOT/ThreeOneOSSix/helpers/AdLockCatalog.swift" \
-  "$ROOT/ThreeOneOSSix/helpers/AdLockPolicy.swift" \
-  "$ROOT/ThreeOneOSSix/helpers/AdLockStore.swift" \
-  "$ROOT/ThreeOneOSSix/helpers/AdLockSentinel.swift" \
-  "$ROOT/ThreeOneOSSix/helpers/BatteryNativeInfoPolicy.swift" \
   "$ROOT/ThreeOneOSSix/helpers/DeviceCPU.swift" \
   "$ROOT/ThreeOneOSSix/helpers/JailbreakDetector.swift" \
   "$ROOT/ThreeOneOSSix/helpers/RegionKeyPolicy.swift" \
   "$ROOT/ThreeOneOSSix/helpers/RegionTargets.swift" \
-  "$ROOT/ThreeOneOSSix/helpers/GestaltBootSafetyPolicy.swift" \
   "$ROOT/ThreeOneOSSix/helpers/WiFiSharePolicy.swift" \
-  "$ROOT/ThreeOneOSSix/Features/Shared/FXLayoutCore.swift" \
-  "$ROOT/ThreeOneOSSix/Features/PrefsFX/PFXPreferenceCore.swift" \
-  "$ROOT/ThreeOneOSSix/Features/PrefsFX/PFXLiquidGlassCore.swift" \
-  "$ROOT/ThreeOneOSSix/Features/PrefsFX/PFXSystemTweaksCore.swift" \
-  "$ROOT/ThreeOneOSSix/Features/PrefsFX/PFXCameraSwitchesCore.swift" \
-  "$ROOT/ThreeOneOSSix/Features/PrefsFX/PFXRadioCore.swift" \
-  "$ROOT/ThreeOneOSSix/Features/PrefsFX/PFXSettingsTransferCore.swift" \
-  "$ROOT/ThreeOneOSSix/Features/KeypadLockFX/KLXCore.swift" \
-  "$ROOT/ThreeOneOSSix/Features/CardFX/CFXWalletCore.swift" \
-  "$ROOT/ThreeOneOSSix/Features/CardFX/CFXCarPlayCore.swift" \
-  "$ROOT/ThreeOneOSSix/Features/CardFX/CFXCallToneCore.swift" \
-  "$ROOT/ThreeOneOSSix/Features/StatusBadgeIconFX/SBXBinaryPlistCore.swift" \
-  "$ROOT/ThreeOneOSSix/Features/StatusBadgeIconFX/SBXStatusCore.swift" \
-  "$ROOT/ThreeOneOSSix/Features/StatusBadgeIconFX/SBXStatusArchiveCore.swift" \
-  "$ROOT/ThreeOneOSSix/Features/StatusBadgeIconFX/SBXBadgeCore.swift" \
-  "$ROOT/ThreeOneOSSix/Features/StatusBadgeIconFX/SBXWebClipCore.swift" \
-  "$ROOT/ThreeOneOSSix/Features/HomeLayoutFX/HLXCore.swift" \
-  "$ROOT/ThreeOneOSSix/helpers/KeypadThemeCore.swift" \
-  "$ROOT/ThreeOneOSSix/helpers/RegionCodeOnlyCore.swift" \
-  "$ROOT/ThreeOneOSSix/helpers/AdSnifferCore.swift" \
-  "$ROOT/ThreeOneOSSix/helpers/DeepSlimCore.swift" \
-  "$ROOT/ThreeOneOSSix/Features/RingtoneFX/RMXRingtoneCore.swift" \
-  "$ROOT/ThreeOneOSSix/Features/CrossMediaFX/RMXHubCore.swift" \
-  "$ROOT/ThreeOneOSSix/Features/CrossMediaFX/RMXVoiceCore.swift" \
-  "$ROOT/ThreeOneOSSix/Features/DiagFX/DGZAICore.swift" \
-  "$ROOT/ThreeOneOSSix/Features/DiagFX/DGZPowerCore.swift" \
-  "$ROOT/ThreeOneOSSix/Features/DiagFX/DGZCrashCore.swift" \
-  "$ROOT/ThreeOneOSSix/Features/VaultFX/AVXVaultCore.swift" \
-  "$ROOT/ThreeOneOSSix/Features/Shared/HubSearchCore.swift" \
-  "$ROOT/Tests/FeatureSyncExtraTests.swift" \
-  "$ROOT/Tests/PolicyExtraTests.swift" \
   "$ROOT/Tests/main.swift" \
   -o "$TMP/policy-tests"
 

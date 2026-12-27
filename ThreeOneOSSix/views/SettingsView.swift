@@ -28,15 +28,11 @@ struct SettingsView: View {
                 switch outcome {
                 case .updateAvailable(let offer):
                     updateStatus = language.text("settings.update_new", offer.version)
-                    // Prefer the IPA the manifest pins; fall back to the page.
-                    updateURL = offer.downloadURL ?? offer.url
+                    updateURL = offer.url
                 case .upToDate:
                     updateStatus = language.text("settings.update_latest")
                 case .failure(let reason):
-                    // A blocked API (403 / rate limit) must not leave the
-                    // user without an entry point: the releases page and the
-                    // static manifest stay reachable when the API does not.
-                    updateURL = AppUpdateChecker.fallbackURL
+                    updateURL = nil
                     switch reason {
                     case .offline:
                         updateStatus = language.text("update.failure.offline")
@@ -60,7 +56,7 @@ struct SettingsView: View {
                         AppLogo()
 
                         VStack(alignment: .leading, spacing: 3) {
-                            Text("3106").font(.headline)
+                            Text("Vexora Pro").font(.headline)
                             Text(language.text("common.version", appVersion))
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
@@ -132,36 +128,12 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    Button {
-                        checkUpdateManually()
-                    } label: {
-                        HStack {
-                            Label(
-                                language.text("settings.check_update"),
-                                systemImage: "arrow.down.circle"
-                            )
-                            Spacer()
-                            if isCheckingUpdate {
-                                ProgressView().controlSize(.small)
-                            } else if let updateStatus {
-                                Text(updateStatus)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                    .disabled(isCheckingUpdate)
-
-                    if let updateURL {
-                        Link(destination: updateURL) {
-                            Label(language.text("update.open_download"), systemImage: "safari")
-                                .foregroundStyle(AppTheme.accent)
-                        }
-                    }
+                    Label("Vexora Pro updates are managed by this build.", systemImage: "checkmark.shield")
+                        .foregroundStyle(AppTheme.accent)
                 } header: {
-                    Text(language.text("settings.update_header"))
+                    Text("App Updates")
                 } footer: {
-                    Text(language.text("settings.update_footer"))
+                    Text("Automatic checks for upstream project releases are disabled. License and maintenance services are unchanged.")
                 }
 
                 Section {
@@ -227,7 +199,7 @@ struct SettingsView: View {
                     // the row above would read as "all of 27.3 is supported".
                     LabeledContent(
                         "iOS 27.3",
-                        value: ExploitSupportPolicy.ios27BuildGatedDisplayValue
+                        value: "\(ExploitSupportPolicy.verifiedIOS27BuildGatedRange) · \(ExploitSupportPolicy.verifiedIOS27Builds.joined(separator: ", "))"
                     )
                     if let reason = appState.unsupportedMessage {
                         // The reason was computed at launch but never rendered
@@ -246,12 +218,12 @@ struct SettingsView: View {
                 }
 
                 Section(language.text("settings.github")) {
-                    if let destination = URL(string: "https://github.com/QuinnTangO/3106") {
+                    if let destination = URL(string: "https://github.com/QuinnTang74/3106.git") {
                         Link(destination: destination) {
                             HStack(spacing: 12) {
                                 Label("GitHub", systemImage: "link")
                                 Spacer()
-                                Text("QuinnTangO/3106")
+                                Text("QuinnTang74/3106")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -260,6 +232,7 @@ struct SettingsView: View {
                     }
                 }
             }
+            .tint(Color(red: 0.78, green: 0.48, blue: 1.0))
             .tint(AppTheme.accent)
             .navigationTitle(language.text("settings.title"))
             .navigationBarTitleDisplayMode(.inline)

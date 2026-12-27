@@ -11,7 +11,6 @@ struct FeatureHubView: View {
     // Page-level single entrance: the whole card list fades/slides in once.
     // Per-row @State animations would replay when List recycles rows.
     @State private var entranceShown = false
-    @State private var searchText = ""
     let onSelectTab: (AppSection) -> Void
     let onOpenSettings: () -> Void
     let onOpenLogs: () -> Void
@@ -19,9 +18,6 @@ struct FeatureHubView: View {
     var body: some View {
         NavigationStack {
             List {
-                if isSearching {
-                    searchResultsSection
-                } else {
                 Section {
                     LabeledContent(language.text("home.version"), value: appVersion)
                     LabeledContent(
@@ -45,16 +41,6 @@ struct FeatureHubView: View {
 
                 Section {
                     NavigationLink {
-                        PersonalizationHubView()
-                    } label: {
-                        card(
-                            "home.card.personalization",
-                            detail: "home.card.personalization_detail",
-                            icon: "paintpalette.fill"
-                        )
-                    }
-
-                    NavigationLink {
                         GestaltCardsView()
                     } label: {
                         card(
@@ -70,7 +56,7 @@ struct FeatureHubView: View {
                         card(
                             "home.card.keypad",
                             detail: "home.card.keypad_detail",
-                            icon: "keyboard"
+                            icon: "circle.grid.3x3.fill"
                         )
                     }
 
@@ -228,16 +214,6 @@ struct FeatureHubView: View {
                     }
 
                     NavigationLink {
-                        AdCacheBlockerView()
-                    } label: {
-                        card(
-                            "home.card.adlock",
-                            detail: "home.card.adlock_detail",
-                            icon: "megaphone.fill"
-                        )
-                    }
-
-                    NavigationLink {
                         AppSaveBackupView()
                     } label: {
                         card(
@@ -253,7 +229,7 @@ struct FeatureHubView: View {
                         card(
                             "home.card.filereplace",
                             detail: "home.card.filereplace_detail",
-                            icon: "arrow.triangle.2.circlepath"
+                            icon: "arrowshape.replace.forward.fill"
                         )
                     }
 
@@ -269,27 +245,6 @@ struct FeatureHubView: View {
                     .badge(taskCenter.pendingResumes.count)
                 } header: {
                     Text(language.text("home.section.data"))
-                }
-
-                Section {
-                    ForEach(HubCatalog.newToolboxItems()) { item in
-                        NavigationLink {
-                            HubDestinationView(
-                                itemID: item.id,
-                                onSelectTab: onSelectTab,
-                                onOpenSettings: onOpenSettings,
-                                onOpenLogs: onOpenLogs
-                            )
-                        } label: {
-                            HubItemRowLabel(
-                                title: language.text(item.titleKey),
-                                detail: language.text(item.detailKey),
-                                icon: item.icon
-                            )
-                        }
-                    }
-                } header: {
-                    Text(language.text("home.section.toolbox"))
                 }
 
                 Section {
@@ -326,16 +281,10 @@ struct FeatureHubView: View {
                 } header: {
                     Text(language.text("home.section.about"))
                 }
-                }
             }
             .listStyle(.insetGrouped)
             .navigationTitle(language.text("tab.features"))
             .navigationBarTitleDisplayMode(.inline)
-            .searchable(
-                text: $searchText,
-                placement: .navigationBarDrawer(displayMode: .always),
-                prompt: Text(language.text("hub.search_prompt"))
-            )
             .opacity(entranceShown ? 1 : 0)
             .offset(y: entranceShown ? 0 : 10)
             .onAppear {
@@ -356,70 +305,6 @@ struct FeatureHubView: View {
                     onOpenLogs: onOpenLogs
                 )
             }
-        }
-    }
-
-    private var isSearching: Bool {
-        !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-
-    @ViewBuilder
-    private var searchResultsSection: some View {
-        let results = HubSearchCore.search(
-            HubCatalog.allGlobalSearchItems(),
-            query: searchText,
-            textForKey: { language.text($0) }
-        )
-        Section {
-            if results.isEmpty {
-                Text(language.text("hub.search_empty"))
-                    .foregroundStyle(.secondary)
-            } else {
-                ForEach(results) { item in
-                    if item.id == "e_settings" {
-                        Button {
-                            searchText = ""
-                            onOpenSettings()
-                        } label: {
-                            HubItemRowLabel(
-                                title: language.text(item.titleKey),
-                                detail: language.text(item.detailKey) + " · " + language.text("hub.open_settings_hint"),
-                                icon: item.icon
-                            )
-                        }
-                        .buttonStyle(.plain)
-                    } else if let tabAction = HubCatalog.tabForExistingItem(item.id, onSelectTab: onSelectTab) {
-                        Button {
-                            searchText = ""
-                            tabAction()
-                        } label: {
-                            HubItemRowLabel(
-                                title: language.text(item.titleKey),
-                                detail: language.text(item.detailKey) + " · " + language.text("hub.switch_tab_hint"),
-                                icon: item.icon
-                            )
-                        }
-                        .buttonStyle(.plain)
-                    } else {
-                        NavigationLink {
-                            HubDestinationView(
-                                itemID: item.id,
-                                onSelectTab: onSelectTab,
-                                onOpenSettings: onOpenSettings,
-                                onOpenLogs: onOpenLogs
-                            )
-                        } label: {
-                            HubItemRowLabel(
-                                title: language.text(item.titleKey),
-                                detail: language.text(item.detailKey),
-                                icon: item.icon
-                            )
-                        }
-                    }
-                }
-            }
-        } header: {
-            Text(language.text("hub.search_results"))
         }
     }
 

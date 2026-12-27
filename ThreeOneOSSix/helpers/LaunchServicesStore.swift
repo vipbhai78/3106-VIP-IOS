@@ -1,5 +1,4 @@
 import Foundation
-import Darwin
 
 /// A parsed snapshot of lsd's CSStore2 database (magic `bdsl`).
 ///
@@ -25,41 +24,13 @@ struct LaunchServicesSnapshot: Equatable {
     let mappedContainerCount: Int
     /// Number of decoded names (for diagnostics and layout selection).
     let decodedNameCount: Int
-    /// Extra candidate bundle/container paths from duplicate LS install records.
-    var bundlePathCandidates: [String: [String]] = [:]
-    var containerPathCandidates: [String: [String]] = [:]
 
     func bundleID(forContainerPath path: String) -> String? {
         containerBundleIDs[LaunchServicesStore.canonicalContainerPath(path)]
     }
 
     func containerPath(forBundleID bundleID: String) -> String? {
-        var candidates = containerPathCandidates[bundleID] ?? []
-        for path in containerPaths where containerBundleIDs[path] == bundleID
-            && !candidates.contains(path) {
-            candidates.append(path)
-        }
-        return LaunchServicesStore.preferredExistingPath(
-            among: candidates,
-            fileExists: { path in
-                var st = stat()
-                return lstat(path, &st) == 0 && (st.st_mode & S_IFMT) == S_IFDIR
-            }
-        ) ?? candidates.first
-    }
-
-    func resolvedBundlePath(forBundleID bundleID: String) -> String? {
-        let candidates = ([bundlePaths[bundleID]].compactMap { $0 }
-            + (bundlePathCandidates[bundleID] ?? [])).reduce(into: [String]()) { acc, item in
-            if !acc.contains(item) { acc.append(item) }
-        }
-        return LaunchServicesStore.preferredExistingBundlePath(
-            among: candidates,
-            fileExists: { path in
-                var st = stat()
-                return lstat(path, &st) == 0 && (st.st_mode & S_IFMT) == S_IFDIR
-            }
-        ) ?? bundlePaths[bundleID]
+        containerPaths.first { containerBundleIDs[$0] == bundleID }
     }
 
     func displayName(forBundleID bundleID: String) -> String? {
@@ -70,24 +41,6 @@ struct LaunchServicesSnapshot: Equatable {
 /// Pure byte-level parser. IO (locating and reading the store) lives in
 /// `ContainerStore` so this file stays testable on macOS.
 enum LaunchServicesStore {
-    static func preferredExistingPath(
-        among candidates: [String],
-        fileExists: (String) -> Bool
-    ) -> String? {
-        for candidate in candidates where !candidate.isEmpty {
-            if fileExists(candidate) { return candidate }
-        }
-        return nil
-    }
-
-    static func preferredExistingBundlePath(
-        among candidates: [String],
-        fileExists: (String) -> Bool
-    ) -> String? {
-        let appBundles = candidates.filter { $0.lowercased().hasSuffix(".app") }
-        return preferredExistingPath(among: appBundles, fileExists: fileExists)
-    }
-
     static let minimumStoreBytes = 0x1000
     static let maximumStoreBytes = 64 * 1024 * 1024
 
@@ -95,7 +48,7 @@ enum LaunchServicesStore {
     private static let maxBundleRecords = 100_000
     private static let maxDecodedStrings = 200_000
     private static let maxDecodedStringBytes = 8 * 1024 * 1024
-    private static let maxRecordSize = 0x260
+    private static let maxRecordSize = 0x25c
     private static let maxStringLength = 0x800
 
     private struct Layout {
@@ -161,36 +114,7 @@ enum LaunchServicesStore {
         Layout(label: "27.3c", bundleSize: 0x25c, bundleID: 0x18, container: 0x70,
                name: 0x74, displayName: 0x7c, bundlePath: 0x00,
                pluginSize: 0x120, pluginBundleID: 0x0c, pluginContainer: 0x5c),
-        // Confirmed iOS 27.3 CSStore2 layouts from Erosion CSStoreResolver
-        // (v1.0.12 layout table, cross-checked with WQ Files 0.9.75 release
-        // 24C69: app 0x260, plugin 0x0f4, container ref at body +0x6c).
-        // Appended so every earlier candidate keeps its tie-break order.
-        // b/c labels carry "-confirmed" because old unconfirmed guesses above
-        // already occupy 27.3b/27.3c.
-        Layout(label: "27.3b-confirmed", bundleSize: 0x25c, bundleID: 0x0c, container: 0x6c,
-               name: 0x70, displayName: 0x78, bundlePath: 0x00,
-               pluginSize: 0x134, pluginBundleID: 0x04, pluginContainer: 0x58),
-        Layout(label: "27.3c-confirmed", bundleSize: 0x25c, bundleID: 0x0c, container: 0x6c,
-               name: 0x70, displayName: 0x78, bundlePath: 0x00,
-               pluginSize: 0x0f0, pluginBundleID: 0x00, pluginContainer: 0x6c),
-        Layout(label: "27.3d", bundleSize: 0x25c, bundleID: 0x0c, container: 0x6c,
-               name: 0x70, displayName: 0x78, bundlePath: 0x00,
-               pluginSize: 0x0f0, pluginBundleID: 0x04, pluginContainer: 0x6c),
-        Layout(label: "27.3s", bundleSize: 0x260, bundleID: 0x0c, container: 0x6c,
-               name: 0x70, displayName: 0x78, bundlePath: 0x00,
-               pluginSize: 0x0f4, pluginBundleID: 0x0c, pluginContainer: 0x6c),
-        Layout(label: "27.3r", bundleSize: 0x260, bundleID: 0x0c, container: 0x6c,
-               name: 0x70, displayName: 0x78, bundlePath: 0x00,
-               pluginSize: 0x134, pluginBundleID: 0x04, pluginContainer: 0x58),
-        Layout(label: "27.3t", bundleSize: 0x260, bundleID: 0x0c, container: 0x6c,
-               name: 0x70, displayName: 0x78, bundlePath: 0x00,
-               pluginSize: 0x0f4, pluginBundleID: 0x04, pluginContainer: 0x6c),
     ]
-
-    /// Internal pure view for layout-table diagnostics and harness tests.
-    static var candidateLayoutLabels: [String] {
-        layouts.map { $0.label }
-    }
 
     static func parse(_ data: Data) -> LaunchServicesSnapshot? {
         guard data.count >= minimumStoreBytes,
@@ -354,7 +278,6 @@ enum LaunchServicesStore {
             var displayNames: [String: String] = [:]
             var bundleNames: [String: String] = [:]
             var bundlePaths: [String: String] = [:]
-            var bundleCandidates: [String: [String]] = [:]
 
             func claim(_ rawPath: String?, _ bundleID: String?, _ kind: String) {
                 guard let rawPath, let bundleID,
@@ -398,19 +321,13 @@ enum LaunchServicesStore {
                     }
                     let appPathRef = records[recordIndex + 4]
                     if appPathRef != 0, appPathRef & 3 == 0,
-                       let appPath = appPathStrings[appPathRef >> 2] {
+                       let appPath = appPathStrings[appPathRef >> 2],
+                       bundlePaths[bundleID] == nil {
                         var clean = appPath.hasSuffix("/") ? String(appPath.dropLast()) : appPath
                         if clean.hasPrefix("/var/") {
                             clean = "/private" + clean
                         }
-                        if !clean.isEmpty {
-                            var list = bundleCandidates[bundleID] ?? []
-                            if !list.contains(clean), list.count < 8 { list.append(clean) }
-                            bundleCandidates[bundleID] = list
-                            if bundlePaths[bundleID] == nil {
-                                bundlePaths[bundleID] = clean
-                            }
-                        }
+                        bundlePaths[bundleID] = clean
                     }
                 }
                 recordIndex += 5
@@ -425,11 +342,6 @@ enum LaunchServicesStore {
                 (containers.count == bestContainers.count && displayCount > bestDisplayCount) {
                 bestContainers = containers
                 bestDisplayCount = displayCount
-                var containerCandidates: [String: [String]] = [:]
-                for path in containers.keys.sorted() {
-                    guard let bid = containers[path] else { continue }
-                    containerCandidates[bid, default: []].append(path)
-                }
                 best = LaunchServicesSnapshot(
                     containerBundleIDs: containers,
                     displayNames: displayNames,
@@ -438,9 +350,7 @@ enum LaunchServicesStore {
                     bundlePaths: bundlePaths,
                     layoutLabel: layout.label,
                     mappedContainerCount: containers.count,
-                    decodedNameCount: displayCount,
-                    bundlePathCandidates: bundleCandidates,
-                    containerPathCandidates: containerCandidates
+                    decodedNameCount: displayCount
                 )
             }
         }
@@ -650,8 +560,7 @@ enum ContainerCatalogBuilder {
     static func build(
         from snapshot: LaunchServicesSnapshot,
         signature: String,
-        osBuild: String,
-        isContainerDirectory: (String) -> Bool = { _ in true }
+        osBuild: String
     ) -> ContainerCatalogSnapshot {
         var seen = Set<String>()
         var entries: [ContainerCatalogEntry] = []
@@ -660,7 +569,6 @@ enum ContainerCatalogBuilder {
         for rawPath in snapshot.containerPaths {
             let path = LaunchServicesStore.canonicalContainerPath(rawPath)
             guard LaunchServicesStore.isDataContainerPath(path),
-                  isContainerDirectory(path),
                   seen.insert(path).inserted,
                   let bundleID = snapshot.bundleID(forContainerPath: path),
                   LaunchServicesStore.looksLikeBundleID(bundleID),

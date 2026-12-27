@@ -90,110 +90,46 @@ enum ContainerStore {
         "com.apple.compass", "com.apple.Magnifier", "com.apple.DocumentsApp"
     ]
 
-    private static let resolutionCacheLock = NSLock()
-    private static var resolutionCache: [String: (timestamp: Date, path: String)] = [:]
-    private static let resolutionCacheTTL: TimeInterval = 10
-
-    private static func isRealContainerDirectory(_ path: String) -> Bool {
-        var st = stat()
-        guard lstat(path, &st) == 0 else { return false }
-        return (st.st_mode & S_IFMT) == S_IFDIR
-    }
-
-    /// Validates a candidate container on disk and refuses when its own
-    /// identifier tag/metadata explicitly names a different bundle ID.
-    private static func isVerifiedContainerCandidate(_ rawPath: String,
-                                                      bundleID: String) -> Bool {
-        let path = canonicalLookupPath(rawPath)
-        guard isApplicationContainerPath(path), isRealContainerDirectory(path) else {
-            return false
-        }
-        let grant = grantContainerAccess(path)
-        defer { SandboxAccess.release(grant) }
-        if let tagged = ContainerIdentityResolver.xattrIdentifier(containerPath: path) {
-            return tagged == bundleID
-        }
-        if let metadata = readContainerMetadata(containerPath: path),
-           !metadata.bundleID.isEmpty {
-            return metadata.bundleID == bundleID
-        }
-        // On iOS 27.2+ xattr and metadata plist can both be unreadable; MCM
-        // activation or the LS mapping still supplies the path pairing.
-        return true
-    }
-
-    private static func rememberResolvedPath(_ path: String, bundleID: String) -> String {
-        let canonical = canonicalLookupPath(path)
-        resolutionCacheLock.lock()
-        resolutionCache[bundleID] = (Date(), canonical)
-        resolutionCacheLock.unlock()
-        return canonical
-    }
-
-    private static func clearContainerResolutionCache() {
-        resolutionCacheLock.lock()
-        resolutionCache.removeAll()
-        resolutionCacheLock.unlock()
-    }
-
     static func resolveAppContainerPath(bundleID: String) -> String? {
         guard (try? PatchPathValidator.canonicalBundleIdentifier(bundleID)) == bundleID else {
             return nil
         }
-        resolutionCacheLock.lock()
-        if let cached = resolutionCache[bundleID],
-           Date().timeIntervalSince(cached.timestamp) < resolutionCacheTTL,
-           isRealContainerDirectory(cached.path) {
-            resolutionCacheLock.unlock()
-            return cached.path
+        // The LaunchServices store pairs a bundle id with its data container
+        // even when MCM activation and the metadata plist are unavailable.
+        if let mapped = launchServicesSnapshot()?.containerPath(forBundleID: bundleID),
+           isApplicationContainerPath(mapped) {
+            log("patch: LaunchServices store resolved \(bundleID)")
+            return mapped
         }
-        resolutionCacheLock.unlock()
-
-        // 1) Live MobileContainerManager activation first; never return a
-        // stale mapping blindly — every candidate must be a real directory.
         var lookupError: NSString?
         if let path = MCMActivateContainerPath(2, bundleID, false, &lookupError),
-           isVerifiedContainerCandidate(path, bundleID: bundleID) {
+           isApplicationContainerPath(path) {
             log("patch: MHA-C2 resolved \(bundleID)")
-            return rememberResolvedPath(path, bundleID: bundleID)
+            return path
         }
         let detail = lookupError.map(String.init) ?? "unavailable"
         log("patch: MHA-C2 could not resolve \(bundleID), detail=\(detail)")
 
-        // 2) ContainerManager path index (worse_query) with disk verification.
+        // iOS 27.2: the container identifier xattr and the root-owned metadata
+        // plist are no longer readable. Ask containermanager for the map first.
         if let mapped = worse_query_identifier_paths()[bundleID],
-           isVerifiedContainerCandidate(mapped, bundleID: bundleID) {
+           isApplicationContainerPath(mapped) {
             log("patch: container index resolved \(bundleID)")
-            return rememberResolvedPath(mapped, bundleID: bundleID)
+            return mapped
         }
         if let reverse = worse_query_path_identifiers().first(where: { $0.value == bundleID })?.key,
-           isVerifiedContainerCandidate(reverse, bundleID: bundleID) {
+           isApplicationContainerPath(reverse) {
             log("patch: reverse container index resolved \(bundleID)")
-            return rememberResolvedPath(reverse, bundleID: bundleID)
+            return reverse
         }
 
-        // 3) Filesystem metadata/xattr identity scan fallback.
-        if let scanned = resolveAppContainerPathByMetadataScan(bundleID: bundleID),
-           isVerifiedContainerCandidate(scanned, bundleID: bundleID) {
+        // Fallback for iOS builds where MCM refuses to hand out sandbox
+        // tokens (e.g. iOS 18.1.x): scan the app-data root with the inode
+        // walk and read each container's MCM metadata plist directly. The
+        // raw reads only succeed when the sandbox escape is active.
+        if let scanned = resolveAppContainerPathByMetadataScan(bundleID: bundleID) {
             log("patch: filesystem metadata scan resolved \(bundleID)")
-            return rememberResolvedPath(scanned, bundleID: bundleID)
-        }
-
-        // 4) LaunchServices last, and only after verifying directory existence
-        // (LS retains dead UUID records from earlier installs).
-        if let snapshot = launchServicesSnapshot() {
-            var candidates = snapshot.containerPathCandidates[bundleID] ?? []
-            for path in snapshot.containerPaths where snapshot.containerBundleIDs[path] == bundleID
-                && !candidates.contains(path) {
-                candidates.append(path)
-            }
-            let verified = LaunchServicesStore.preferredExistingPath(among: candidates) { candidate in
-                isVerifiedContainerCandidate(candidate, bundleID: bundleID)
-            }
-            if let verified {
-                log("patch: LaunchServices store resolved \(bundleID) (verified on disk)")
-                return rememberResolvedPath(verified, bundleID: bundleID)
-            }
+            return scanned
         }
         return nil
     }
@@ -214,8 +150,7 @@ enum ContainerStore {
             guard let metadata = readContainerMetadata(containerPath: dir),
                   metadata.bundleID == bundleID else { continue }
             let canonical = ContainerDiscoveryMerger.canonicalPath(dir)
-            guard isApplicationContainerPath(canonical),
-                  isRealContainerDirectory(canonical) else { continue }
+            guard isApplicationContainerPath(canonical) else { continue }
             return canonical
         }
         return nil
@@ -355,11 +290,10 @@ enum ContainerStore {
         for (index, bundleID) in identifiers.enumerated() {
             let activatedPath = activations[bundleID] ?? nil
             let containerPath = activatedPath.flatMap {
-                isApplicationContainerPath($0) && isRealContainerDirectory($0) ? $0 : nil
+                isApplicationContainerPath($0) ? $0 : nil
             } ?? snapshot?.containerPath(forBundleID: bundleID)
             guard let containerPath,
-                  isApplicationContainerPath(containerPath),
-                  isRealContainerDirectory(containerPath) else {
+                  isApplicationContainerPath(containerPath) else {
                 let detail = activation.errors[bundleID] ?? "no path"
                 if index < 3 { log("mcm[\(index)]: \(bundleID) -> \(detail)") }
                 continue
@@ -542,7 +476,6 @@ enum ContainerStore {
         filesystemContainerCacheLock.lock()
         filesystemContainerCache = nil
         filesystemContainerCacheLock.unlock()
-        clearContainerResolutionCache()
     }
 
     static func launchServicesSnapshot() -> LaunchServicesSnapshot? {
@@ -764,16 +697,11 @@ enum ContainerStore {
         if let remembered = rememberedLaunchServicesStoreCandidate() {
             let signature = "\(remembered.url.path)|\(remembered.size)|\(remembered.modifiedAt.timeIntervalSince1970)|\(AppInfo.osBuild)"
             if let cached = ContainerCatalogCache.load(signature: signature) {
-                let live = ContainerCatalogSnapshot(
-                    version: cached.version, signature: cached.signature,
-                    osBuild: cached.osBuild, createdAt: cached.createdAt,
-                    entries: cached.entries.filter { isRealContainerDirectory($0.containerPath) }
-                )
                 log(
-                    "browser: catalog cache hit entries=\(live.entries.count) " +
+                    "browser: catalog cache hit entries=\(cached.entries.count) " +
                         "elapsed=\(String(format: "%.3f", CFAbsoluteTimeGetCurrent() - started))s"
                 )
-                return live
+                return cached
             }
         }
 
@@ -788,23 +716,17 @@ enum ContainerStore {
 
         let signature = "\(newest.url.path)|\(newest.size)|\(newest.modifiedAt.timeIntervalSince1970)|\(AppInfo.osBuild)"
         if let cached = ContainerCatalogCache.load(signature: signature) {
-            let live = ContainerCatalogSnapshot(
-                version: cached.version, signature: cached.signature,
-                osBuild: cached.osBuild, createdAt: cached.createdAt,
-                entries: cached.entries.filter { isRealContainerDirectory($0.containerPath) }
-            )
             log(
-                "browser: catalog cache hit entries=\(live.entries.count) " +
+                "browser: catalog cache hit entries=\(cached.entries.count) " +
                     "elapsed=\(String(format: "%.3f", CFAbsoluteTimeGetCurrent() - started))s"
             )
-            return live
+            return cached
         }
 
         let catalog = ContainerCatalogBuilder.build(
             from: snapshot,
             signature: signature,
-            osBuild: AppInfo.osBuild,
-            isContainerDirectory: { isRealContainerDirectory($0) }
+            osBuild: AppInfo.osBuild
         )
         guard !catalog.entries.isEmpty else {
             log("browser: catalog empty — database mapped no app containers")
@@ -1063,7 +985,6 @@ enum ContainerStore {
     }
 
     static func readContainerMetadata(containerPath: String) -> ContainerMetadata? {
-        let xattrID = ContainerIdentityResolver.xattrIdentifier(containerPath: containerPath)
         let metadataPath = metadataPath(for: containerPath)
 
         var data: Data?
@@ -1080,14 +1001,14 @@ enum ContainerStore {
         }
         if data == nil { data = try? Data(contentsOf: URL(fileURLWithPath: metadataPath)) }
 
-        let plist = data.flatMap { try? PropertyListSerialization.propertyList(from: $0, options: [], format: nil) as? [String: Any] } ?? nil
-        let bundleID = xattrID ?? (plist?["MCMMetadataIdentifier"] as? String ?? "")
-        guard !bundleID.isEmpty else { return nil }
-        if plist == nil {
-            return ContainerMetadata(bundleID: bundleID, displayName: bundleID)
+        guard let validData = data,
+              let plist = try? PropertyListSerialization.propertyList(from: validData, options: [], format: nil) as? [String: Any] else {
+            return nil
         }
+
+        let bundleID = plist["MCMMetadataIdentifier"] as? String ?? ""
         var displayName = ""
-        if let info = plist?["MCMMetadataInfo"] as? [String: Any] {
+        if let info = plist["MCMMetadataInfo"] as? [String: Any] {
             displayName = (info["CFBundleDisplayName"] as? String) ?? (info["CFBundleName"] as? String) ?? ""
         }
         return ContainerMetadata(bundleID: bundleID, displayName: displayName)
@@ -1174,7 +1095,7 @@ enum ContainerStore {
 
         let apps = dirs.compactMap { dir -> InstalledApp? in
             let uuid = (dir as NSString).lastPathComponent
-            guard UUID(uuidString: uuid) != nil, isRealContainerDirectory(dir) else { return nil }
+            guard UUID(uuidString: uuid) != nil else { return nil }
             if let bundleID = snapshot?.bundleID(forContainerPath: dir),
                ContainerBundleCandidateResolver.isValidBundleIdentifier(bundleID),
                !bundleID.hasPrefix("systemgroup.") {
@@ -1205,23 +1126,6 @@ enum ContainerStore {
         launchServicesIdentifiers: Set<String>
     ) -> InstalledApp? {
         guard UUID(uuidString: fallback.bundleID) != nil else { return fallback }
-
-        // Direct container tags (legacy identifier, then iOS 27.2 identity
-        // xattr) are read-only and belong to this exact directory.
-        let tagGrant = grantContainerAccess(fallback.containerPath)
-        let attrID = ContainerIdentityResolver.xattrIdentifier(containerPath: fallback.containerPath)
-        SandboxAccess.release(tagGrant)
-        if let attrID, ContainerBundleCandidateResolver.isValidBundleIdentifier(attrID),
-           !attrID.hasPrefix("group."), !attrID.hasPrefix("systemgroup.") {
-            let info = appInfoForBundleID(attrID) as? [String: Any] ?? [:]
-            return InstalledApp(
-                bundleID: attrID,
-                name: AppDisplayNamePolicy.resolve(bundleID: attrID, candidates: [info["name"] as? String ?? ""]),
-                containerPath: fallback.containerPath,
-                version: info["version"] as? String ?? "",
-                icon: info["icon"] as? UIImage
-            )
-        }
 
         // LaunchServices is the strongest source on iOS 27.2+: it pairs the
         // container path with its bundle id directly, without MCM, the

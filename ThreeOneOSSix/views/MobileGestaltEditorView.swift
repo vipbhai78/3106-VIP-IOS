@@ -1,4 +1,3 @@
-#if DEBUG
 import SwiftUI
 
 struct MobileGestaltEditorView: View {
@@ -297,4 +296,3 @@ struct MobileGestaltEditorView: View {
         }
     }
 }
-#endif

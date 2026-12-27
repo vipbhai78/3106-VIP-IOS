@@ -1,5 +1,4 @@
 import Foundation
-import Darwin
 
 struct CrashLogSummary: Equatable {
     let fileCount: Int
@@ -59,20 +58,11 @@ enum CrashLogCleaner {
                 failed += 1
                 continue
             }
-            // Re-verify (dev, ino) via lstat and unlink the exact regular file
-            // only — never follow a swapped-in symlink or directory.
-            var current = stat()
-            guard lstat(file.url.path, &current) == 0,
-                  (current.st_mode & S_IFMT) == S_IFREG,
-                  UInt64(current.st_dev) == file.device,
-                  UInt64(current.st_ino) == file.inode else {
-                failed += 1
-                continue
-            }
-            if unlink(file.url.path) == 0 {
+            do {
+                try FileManager.default.removeItem(at: file.url)
                 removed += 1
                 freed += file.size
-            } else {
+            } catch {
                 failed += 1
             }
         }
@@ -82,8 +72,6 @@ enum CrashLogCleaner {
     private struct CrashLogFile {
         let url: URL
         let size: Int64
-        let device: UInt64
-        let inode: UInt64
     }
 
     private static func files(under root: URL) -> [CrashLogFile] {
@@ -107,13 +95,9 @@ enum CrashLogCleaner {
             ]) else { continue }
             guard values.isRegularFile == true,
                   values.isSymbolicLink != true else { continue }
-            var info = stat()
-            guard lstat(url.path, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG else { continue }
             result.append(CrashLogFile(
                 url: url,
-                size: Int64(values.fileSize ?? 0),
-                device: UInt64(info.st_dev),
-                inode: UInt64(info.st_ino)
+                size: Int64(values.fileSize ?? 0)
             ))
             if result.count >= maximumFiles { break }
         }

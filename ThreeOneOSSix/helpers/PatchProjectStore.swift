@@ -49,6 +49,20 @@ final class PatchProjectStore: ObservableObject {
         items = PatchProjectLibrary.load()
     }
 
+    /// Removes an obsolete server-managed package after a slot has been replaced
+    /// or deleted. Active patches are intentionally protected by the library policy.
+    @discardableResult
+    func deleteRemoteManagedItem(_ item: PatchLibraryItem) -> Bool {
+        do {
+            try PatchProjectLibrary.delete(item)
+            reload()
+            return true
+        } catch {
+            log("remote patch cleanup deferred: \\(error.localizedDescription)")
+            return false
+        }
+    }
+
     private func finishInitialLoad(_ loadedItems: [PatchLibraryItem]) {
         items = loadedItems
         isBusy = false

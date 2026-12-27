@@ -22,8 +22,6 @@ enum SupervisedModeService {
         case invalidPlist
         case notAConfigurationProfile
         case notFakeResidue
-        case notGenuineEnrollment
-        case enablingPermanentlyDisabled
 
         var errorDescription: String? {
             switch self {
@@ -32,8 +30,6 @@ enum SupervisedModeService {
             case .invalidPlist: return "supervised.error.invalid"
             case .notAConfigurationProfile: return "supervised.error.not_profile"
             case .notFakeResidue: return "supervised.error.not_residue"
-            case .notGenuineEnrollment: return "supervised.error.not_genuine"
-            case .enablingPermanentlyDisabled: return "supervised.error.enable_disabled"
             }
         }
     }
@@ -61,32 +57,26 @@ enum SupervisedModeService {
         case fakeResidue(org: String)
     }
 
-    /// Strict remote-management enrollment proof (Erosion-CN / Setup 403
-    /// red-line): Setup-completion markers such as `CloudConfigurationUIComplete`
-    /// or `PostSetupProfileWasInstalled` alone are NOT genuine MDM. Also an
-    /// IsSupervised=true file with extra benign keys and no enrollment evidence
-    /// is still fake residue (not `.clean`).
-    static func hasGenuineEnrollmentEvidence(_ root: [String: Any]) -> Bool {
-        if let url = root["ConfigurationURL"] as? String,
-           !url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return true
-        }
-        if let anchors = root["AnchorCertificates"] as? [Any], !anchors.isEmpty {
-            return true
-        }
-        if let supervisors = root["SupervisorHostCertificates"] as? [Any], !supervisors.isEmpty {
-            return true
-        }
-        return false
-    }
+    private static let genuineMDMKeys = [
+        "ConfigurationSource",
+        "PostSetupProfileWasInstalled",
+        "AwaitDeviceConfigured",
+        "CloudConfigurationUIComplete",
+        "ConfigurationURL",
+        "AnchorCertificates",
+        "SupervisorHostCertificates",
+    ]
 
     static func audit() -> CloudConfigAudit {
         guard let root = try? readRoot() else { return .clean }
         let org = root["OrganizationName"] as? String ?? ""
-        if hasGenuineEnrollmentEvidence(root) {
+        if genuineMDMKeys.contains(where: { root[$0] != nil }) {
             return .genuineMDM(org: org)
         }
-        if (root[supervisedKey] as? NSNumber)?.boolValue == true {
+        let keys = Set(root.keys)
+        let fakeOnly: Set<String> = [supervisedKey, "OrganizationName"]
+        let supervised = (root[supervisedKey] as? NSNumber)?.boolValue == true
+        if supervised && keys.subtracting(fakeOnly).isEmpty {
             return .fakeResidue(org: org)
         }
         return .clean
@@ -118,18 +108,11 @@ enum SupervisedModeService {
     }
 
     static func apply(_ supervised: Bool) throws {
-        // Permanent Erosion-CN red line: retail devices must NEVER set
-        // IsSupervised=true. Setup Assistant / mdmclient then loops on Remote
-        // Management 403. Enforced in service layer for every caller (even
-        // genuine-looking dictionaries), only false is writable.
-        guard !supervised else {
-            throw SupervisedError.enablingPermanentlyDisabled
-        }
         guard FileManager.default.fileExists(atPath: plistPath) else {
             throw SupervisedError.unavailable
         }
         var root = try readRoot()
-        root[supervisedKey] = NSNumber(value: false)
+        root[supervisedKey] = NSNumber(value: supervised)
 
         let directory = containerPath
         let grant = ContainerStore.grantContainerAccess(directory)
@@ -148,12 +131,12 @@ enum SupervisedModeService {
             data,
             to: URL(fileURLWithPath: plistPath),
             feature: .gestalt,
-            reason: "supervised:disable"
+            reason: supervised ? "supervised:enable" : "supervised:disable"
         )
         ActivityHistory.log(
             .write,
             feature: "supervised",
-            "IsSupervised=false"
+            supervised ? "IsSupervised=true" : "IsSupervised=false"
         )
         SoundEffects.play(.confirm)
     }

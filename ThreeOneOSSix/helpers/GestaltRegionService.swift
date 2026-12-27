@@ -32,7 +32,6 @@ enum GestaltRegionError: Error, Equatable {
     case experimentalNotEligible
     case unknownPreset
     case factoryBaselineConflict
-    case blockedByBootSafety(key: String)
 }
 
 struct GestaltSiriModel: Identifiable, Equatable {
@@ -170,71 +169,6 @@ enum GestaltRegionService {
         SoundEffects.play(.confirm)
     }
 
-    /// Erosion-CN "Region Code LL Only" (`MGRegionUnlockMode.regionCodeOnly`):
-    /// writes ONLY `RegionCode` (`h63QSdBCiT/z0WU6rdQv6Q`, a String such as
-    /// `"LL"`), never `regionInfo` / `RegionInfoFromSysconfig` / `modelNumber`.
-    /// Pure reads never write (the upstream "polluted region toggle" bug came
-    /// from read/restore paths touching region state outside explicit apply).
-    static func applyRegionCodeOnly(enable: Bool) throws {
-        let key = GestaltKeys.regionCode
-        let canApplyPolicy: Bool
-        switch GestaltBootSafetyPolicy.decideValueWrite(key: key) {
-        case .allow:
-            canApplyPolicy = GestaltBootSafetyPolicy.classify(key) == .runtime
-        case .deny:
-            canApplyPolicy = false
-        }
-        guard canApplyPolicy else {
-            throw GestaltRegionError.blockedByBootSafety(key: key)
-        }
-
-        try GestaltPlistIO.withExclusiveAccess {
-            var root = try GestaltPlistIO.readRoot()
-            guard var extra = root["CacheExtra"] as? [String: Any] else {
-                throw GestaltRegionError.missingCacheExtra
-            }
-            guard extra[key] is String else {
-                throw GestaltRegionError.missingRegionFields
-            }
-
-            let fullKey = "CacheExtra.\(key)"
-            GestaltBaselineStore.shared.recordBaselineIfNeeded(
-                fullKey: fullKey,
-                currentValue: extra[key]
-            )
-            var baselineCode: String?
-            if let baseline = GestaltBaselineStore.shared.baseline(for: fullKey)?.value,
-               case .string(let value) = baseline {
-                baselineCode = value
-            }
-            if baselineCode == nil {
-                baselineCode = extra[key] as? String
-            }
-
-            let plan = KPZRegionCodeCore.makeWritePlan(
-                enable: enable,
-                cacheExtra: extra,
-                baselineCountryCode: baselineCode,
-                canApplyPolicy: canApplyPolicy
-            )
-            guard !plan.isEmpty else {
-                throw GestaltRegionError.blockedByBootSafety(key: key)
-            }
-            for (planKey, value) in plan.values {
-                guard planKey == key, extra[planKey] != nil else {
-                    throw GestaltRegionError.missingRegionFields
-                }
-                extra[planKey] = value
-            }
-            root["CacheExtra"] = extra
-            try GestaltPlistIO.writeRoot(
-                root,
-                reason: "region-code-only:\(enable ? "LL" : "restore")"
-            )
-        }
-        SoundEffects.play(.confirm)
-    }
-
     /// Change region to US (LL/A) with the regulatory model of the chosen
     /// native model. Writes only keys that already exist.
     static func applyRegion(nativeModel: GestaltSiriModel) throws {
@@ -254,10 +188,7 @@ enum GestaltRegionService {
         }
         // The chosen model must be a verified mapping for this machine.
         let machine = gestaltDeviceMachine()
-        guard nativeModel.id == machine,
-              let verifiedTableModel = siriNativeModels.first(where: { $0.id == machine }),
-              verifiedTableModel.regulatory == nativeModel.regulatory,
-              nativeModel.regulatory.range(of: "^A[0-9]{4}$", options: .regularExpression) != nil else {
+        guard nativeModel.id == machine else {
             throw GestaltRegionError.unknownMachine
         }
 
@@ -318,18 +249,7 @@ enum GestaltRegionService {
                 legacyRegionInfo: GestaltKeys.legacyRegionInfo
             )
             extra[GestaltKeys.modelNumber] = nativeModel.regulatory
-            if let aiFlag = extra[GestaltKeys.aiCapability] as? NSNumber {
-                if case .deny = GestaltBootSafetyPolicy.decide(
-                    key: GestaltKeys.aiCapability,
-                    machine: machine,
-                    osMajor: ProcessInfo.processInfo.operatingSystemVersion.majorVersion,
-                    currentValue: aiFlag.boolValue,
-                    requested: true
-                ) {
-                    throw GestaltRegionError.blockedByBootSafety(
-                        key: GestaltKeys.aiCapability
-                    )
-                }
+            if extra[GestaltKeys.aiCapability] != nil {
                 extra[GestaltKeys.aiCapability] = NSNumber(value: true)
             }
             root["CacheExtra"] = extra
@@ -346,11 +266,6 @@ enum GestaltRegionService {
     /// only (iPhone 11..17 families without native AI, or the verified M4
     /// iPads), unknown machines refused before any write.
     static func applySiriAIExperimental(spoofModel: GestaltSiriModel) throws {
-        // Permanently fail-closed for internal compatibility (YumEdit 3.0.0
-        // voice-resource / Face ID corruption and iOS 27 boot-safety policy).
-        _ = spoofModel
-        throw GestaltRegionError.blockedByBootSafety(key: GestaltKeys.aiCapability)
-        #if false
         let osMajor = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
         guard osMajor >= 27 else {
             throw GestaltRegionError.experimentalRequiresIOS27
@@ -410,15 +325,8 @@ enum GestaltRegionService {
                 GestaltKeys.boardConfig,
                 GestaltKeys.cpuType,
                 GestaltKeys.siriMode,
-            ] {
-                guard extra[identityKey] != nil else {
-                    throw GestaltRegionError.missingRegionFields
-                }
-                guard case .allow = GestaltBootSafetyPolicy.decideValueWrite(
-                    key: identityKey
-                ) else {
-                    throw GestaltRegionError.blockedByBootSafety(key: identityKey)
-                }
+            ] where extra[identityKey] == nil {
+                throw GestaltRegionError.missingRegionFields
             }
             // Erosion-CN v0.8.5: Audio Intelligence ships FALSE everywhere;
             // setting a factory-false AI slot to true breaks the photos
@@ -445,7 +353,6 @@ enum GestaltRegionService {
             try GestaltPlistIO.writeRoot(root, reason: "siri-ai-exp:\(spoofModel.id)")
         }
         SoundEffects.play(.warning)
-        #endif
     }
 
     // MARK: - Restore
@@ -479,7 +386,6 @@ extension GestaltRegionError: LocalizedError {
         case .experimentalNotEligible: return "gestalt.region.error.not_eligible"
         case .factoryBaselineConflict: return "gestalt.region.error.factory_baseline"
         case .unknownPreset: return "gestalt.error.value"
-        case .blockedByBootSafety: return "gestalt.region.error.boot_blocked"
         }
     }
 }

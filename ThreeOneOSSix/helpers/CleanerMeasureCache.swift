@@ -12,22 +12,9 @@ enum CleanerMeasureCache {
         var directoryMTime: Date
         var bytes: Int64
         var files: Int
-        var lockedDirectories: Int
-
-        init(
-            directoryMTime: Date,
-            bytes: Int64,
-            files: Int,
-            lockedDirectories: Int = 0
-        ) {
-            self.directoryMTime = directoryMTime
-            self.bytes = bytes
-            self.files = files
-            self.lockedDirectories = lockedDirectories
-        }
     }
 
-    private static let fileName = "cleaner-measure-cache-v2.plist"
+    private static let fileName = "cleaner-measure-cache.plist"
     private static let queue = DispatchQueue(label: "cleaner.measure.cache")
     private static var cachedStore: [String: [String: Entry]]?
 
@@ -56,12 +43,7 @@ enum CleanerMeasureCache {
                     let bytes = raw["bytes"] as? Int64,
                     let files = raw["files"] as? Int
                 else { continue }
-                entries[relative] = Entry(
-                    directoryMTime: mtime,
-                    bytes: bytes,
-                    files: files,
-                    lockedDirectories: raw["lockedDirectories"] as? Int ?? 0
-                )
+                entries[relative] = Entry(directoryMTime: mtime, bytes: bytes, files: files)
             }
             decoded[container] = entries
         }
@@ -76,7 +58,6 @@ enum CleanerMeasureCache {
                     "mtime": entry.directoryMTime,
                     "bytes": entry.bytes,
                     "files": entry.files,
-                    "lockedDirectories": entry.lockedDirectories,
                 ] as [String: Any]
             }
         }
@@ -122,8 +103,7 @@ enum CleanerMeasureCache {
             return LimitedCleanerUsage(
                 cacheBytes: cacheBytes,
                 temporaryBytes: tmpBytes,
-                removableItemCount: entry.files,
-                lockedDirectoryCount: entry.lockedDirectories
+                removableItemCount: entry.files
             )
         }
     }
@@ -133,21 +113,14 @@ enum CleanerMeasureCache {
         relativePath: String,
         bytes: Int64,
         files: Int,
-        directoryMTime preWalkMTime: Date?,
-        lockedDirectories: Int = 0,
-        isBudgetLimited: Bool = false
+        directoryMTime preWalkMTime: Date?
     ) {
-        // A walk that hit its entry/time budget only measured a prefix of the
-        // subtree: caching it as an exact total understates the app's size.
-        guard let preWalkMTime, !isBudgetLimited else { return }
+        guard let preWalkMTime else { return }
         queue.sync {
             var store = loadStore()
             var relatives = store[containerPath] ?? [:]
             relatives[relativePath] = Entry(
-                directoryMTime: preWalkMTime,
-                bytes: bytes,
-                files: files,
-                lockedDirectories: lockedDirectories
+                directoryMTime: preWalkMTime, bytes: bytes, files: files
             )
             store[containerPath] = relatives
             cachedStore = store

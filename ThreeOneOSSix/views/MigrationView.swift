@@ -17,20 +17,6 @@ struct MigrationView: View {
 
     var body: some View {
         List {
-            if let notice = taskCenter.pathRefreshNotice {
-                Section {
-                    Label(notice, systemImage: "arrow.triangle.2.circlepath")
-                        .font(.subheadline)
-                        .foregroundStyle(.blue)
-                }
-            }
-            if let error = taskCenter.lastErrorMessage {
-                Section {
-                    Label(error, systemImage: "exclamationmark.triangle.fill")
-                        .font(.subheadline)
-                        .foregroundStyle(.red)
-                }
-            }
             resumeBanner
             provisionBanner
             Section {
@@ -61,26 +47,17 @@ struct MigrationView: View {
                 MigrationDirectorySelectView(flow: flow)
             }
         }
-        .sheet(isPresented: $showImporter) {
-            FileDocumentPicker(
-                allowedContentTypes: [
-                    UTType(filenameExtension: MigrationConfigBackupService.packageExtension) ?? .data
-                ],
-                copiesSelectedDocument: true,
-                allowsMultipleSelection: false,
-                onSelection: { result in
-                    showImporter = false
-                    do {
-                        guard let url = try result.get().first else { return }
-                        let set = try MigrationConfigBackupService.importPackage(at: url)
-                        taskCenter.refreshStoredSets()
-                        log("migration: config package imported (\(set.manifest.files.count) files)")
-                    } catch {
-                        importError = String(describing: error)
-                    }
-                },
-                onCancel: { showImporter = false }
-            )
+        .fileImporter(isPresented: $showImporter,
+                      allowedContentTypes: [UTType(filenameExtension: MigrationConfigBackupService.packageExtension) ?? .data],
+                      allowsMultipleSelection: false) { result in
+            do {
+                guard let url = try result.get().first else { return }
+                let set = try MigrationConfigBackupService.importPackage(at: url)
+                taskCenter.refreshStoredSets()
+                log("migration: config package imported (\(set.manifest.files.count) files)")
+            } catch {
+                importError = String(describing: error)
+            }
         }
         .alert("import.error.title", isPresented: Binding(
             get: { importError != nil },

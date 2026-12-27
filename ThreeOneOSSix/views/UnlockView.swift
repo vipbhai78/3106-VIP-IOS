@@ -27,11 +27,6 @@ struct UnlockView: View {
         .listStyle(.insetGrouped)
         .navigationTitle(language.text("unlock.title"))
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button(language.text("common.close")) { dismiss() }
-            }
-        }
     }
 
     private var backendSection: some View {
@@ -59,21 +54,10 @@ struct UnlockView: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             case .success(let method):
-                // The iOS < 26 fallback keeps kernel-only access working on
-                // devices whose escape probe cannot confirm; show it as a
-                // warning instead of a clean success so the state stays honest.
-                let limited = method.contains("(limited)")
                 LabeledContent(language.text("unlock.result")) {
-                    Label(method, systemImage: limited
-                          ? "exclamationmark.triangle.fill"
-                          : "checkmark.seal.fill")
+                    Label(method, systemImage: "checkmark.seal.fill")
                         .font(.footnote)
-                        .foregroundStyle(limited ? .orange : .green)
-                }
-                if limited {
-                    Text(language.text("unlock.limited_detail"))
-                        .font(.footnote)
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(.green)
                 }
                 if let duration = KernelExploit.lastDuration {
                     LabeledContent(language.text("unlock.duration")) {
@@ -93,9 +77,6 @@ struct UnlockView: View {
                             .font(.footnote.monospaced())
                     }
                 }
-                Text(language.text("unlock.retry_hint"))
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
             case .unsupported(let message):
                 Text(message)
                     .font(.footnote)
@@ -116,34 +97,10 @@ struct UnlockView: View {
                     }
                     Text(appState.kernelExploitRunning
                          ? language.text("unlock.running")
-                         : language.text(appState.exploitStatus.isFailed
-                                         ? "unlock.retry"
-                                         : "unlock.run"))
+                         : language.text("unlock.run"))
                 }
             }
-            .disabled(appState.kernelExploitRunning || appState.kernelChainRetryBlocked)
-
-            if appState.kernelExploitRunning {
-                Button(role: .cancel) {
-                    appState.cancelKernelExploit()
-                } label: {
-                    HStack {
-                        Spacer()
-                        Text(language.text("common.cancel"))
-                        Spacer()
-                    }
-                }
-            }
-
-            if KernelExploit.requiresRebootBeforeRetry {
-                Text(language.text("unlock.kernel_reboot_required"))
-                    .font(.footnote)
-                    .foregroundStyle(.red)
-            } else if !appState.kernelExploitRunning && appState.kernelChainRetryBlocked {
-                Text(language.text("unlock.kernel_unverified_build"))
-                    .font(.footnote)
-                    .foregroundStyle(.orange)
-            }
+            .disabled(appState.kernelExploitRunning)
         } footer: {
             // Concrete, because a reboot mid-chain is a real outcome and the
             // user should know it before pressing rather than after.

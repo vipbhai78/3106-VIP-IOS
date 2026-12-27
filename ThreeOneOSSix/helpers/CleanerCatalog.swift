@@ -54,8 +54,7 @@ enum CleanerCatalog {
         _ visibleBundleIDs: [String],
         preserving selectedBundleIDs: Set<String>
     ) -> Set<String> {
-        let cleanable = visibleBundleIDs.filter { !CleanerSafetyPolicy.isProtectedBundle($0) }
-        return Set(selectedBundleIDs.union(cleanable).filter { !CleanerSafetyPolicy.isProtectedBundle($0) })
+        selectedBundleIDs.union(visibleBundleIDs)
     }
 
     static func scanNewApplications(
@@ -76,8 +75,6 @@ enum CleanerCatalog {
             // resolved and measured; otherwise a failed MCM/LS pass hides the
             // filesystem fallback for the same bundle id.
             guard shouldIncludeBundleID(bundleID),
-                  !CleanerSafetyPolicy.isProtectedBundle(bundleID),
-                  !CleanerSafetyPolicy.isSystemBundle(bundleID),
                   !scannedBundleIDs.contains(bundleID),
                   let containerPath = activateContainer(application),
                   isValidContainerPath(containerPath),
