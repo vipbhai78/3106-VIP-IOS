@@ -11,6 +11,7 @@ struct ContentView: View {
     @State private var showSettings = false
     @State private var showLogs = false
     @State private var showAppGroupAlert = false
+    @State private var showUnlockSheet = false
     @StateObject private var scanCoordinator = ScanCoordinator()
     @EnvironmentObject private var appState: AppState
 
@@ -94,14 +95,23 @@ struct ContentView: View {
             // while the chain has not succeeded — a settled failure stays
             // visible through the Unlock screen rather than nagging here.
             if appState.needsUnlock {
-                NavigationLink {
-                    UnlockView()
+                // A NavigationLink here did nothing: this overlay lives
+                // outside the TabView / NavigationSplitView, so there is no
+                // navigation container to push into. The banner looked
+                // tappable and swallowed every tap (3.2.7–3.2.8-34 beta).
+                Button {
+                    showUnlockSheet = true
                 } label: {
                     UnlockBanner()
                 }
                 .buttonStyle(.plain)
                 .padding(.horizontal, 12)
                 .padding(.top, 6)
+            }
+        }
+        .sheet(isPresented: $showUnlockSheet) {
+            NavigationStack {
+                UnlockView()
             }
         }
         .patchStorePresentation(patchStore)
@@ -114,7 +124,7 @@ struct ContentView: View {
                 sectionContent(section)
                     .tabItem {
                         CompactTabLabel(
-                            title: section == .home ? "Features" : "Account",
+                            title: language.text(section.titleKey),
                             systemImage: section.systemImage
                         )
                     }
@@ -132,7 +142,7 @@ struct ContentView: View {
                             tabNavigation.select(section.rawValue)
                         }
                     } label: {
-                        Label(section == .home ? "Features" : "Account", systemImage: section.systemImage)
+                        Label(language.text(section.titleKey), systemImage: section.systemImage)
                             .fontWeight(section.rawValue == tabNavigation.selectedTab ? .semibold : .regular)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .contentShape(Rectangle())
@@ -148,7 +158,7 @@ struct ContentView: View {
                     )
                 }
             }
-            .navigationTitle("Vexora Pro")
+            .navigationTitle("3106")
             .navigationSplitViewColumnWidth(min: 210, ideal: 240, max: 300)
         } detail: {
             sectionContent(selectedVisibleSection)
@@ -161,7 +171,10 @@ struct ContentView: View {
     private func sectionContent(_ section: AppSection) -> some View {
         switch section {
         case .home:
-            PatchProjectsView(
+            FeatureHubView(
+                onSelectTab: { section in
+                    tabNavigation.select(section.rawValue)
+                },
                 onOpenSettings: openSettings,
                 onOpenLogs: openLogs
             )
@@ -195,8 +208,6 @@ struct ContentView: View {
             CleanerView(onOpenSettings: openSettings)
         case .backup:
             BackupTabView()
-        case .account:
-            VexoraAccountView()
         case .wallpapers:
             WallpaperLabView(
                 onOpenSettings: openSettings,
@@ -263,136 +274,4 @@ private struct CompactTabLabel: View {
         Text(title)
     }
 }
-private struct VexoraAccountView: View {
-    @EnvironmentObject private var appState: AppState
-    @AppStorage("vip.license.expires_at") private var licenseExpiresAt = 0
-    private let telegramURL = URL(string: "https://t.me/VexoraPro_Updates")!
-
-    private var expiryDate: Date? {
-        guard licenseExpiresAt > 0 else { return nil }
-        return Date(timeIntervalSince1970: TimeInterval(licenseExpiresAt))
-    }
-
-    private var isLicenseActive: Bool {
-        guard let expiryDate else { return false }
-        return expiryDate > Date()
-    }
-
-    private var expiryText: String {
-        guard let expiryDate else { return "No active license found" }
-        let formatter = DateFormatter()
-        formatter.dateStyle = .medium
-        formatter.timeStyle = .short
-        return expiryDate.formatted(date: .abbreviated, time: .shortened)
-    }
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 16) {
-                    VStack(spacing: 8) {
-                        Image(systemName: "person.crop.circle.fill")
-                            .font(.system(size: 48))
-                            .foregroundStyle(Color(red: 0.78, green: 0.48, blue: 1.0))
-                        Text("Vexora Pro Account")
-                            .font(.title2.bold())
-                            .foregroundStyle(.white)
-                        Text("LICENSE & DEVICE INFORMATION")
-                            .font(.caption.weight(.medium))
-                            .tracking(1.4)
-                            .foregroundStyle(.white.opacity(0.55))
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 22)
-
-                    accountCard(title: "License validity", icon: "crown.fill") {
-                        HStack {
-                            Text(isLicenseActive ? "Active" : "Expired / Not activated")
-                                .font(.headline)
-                                .foregroundStyle(isLicenseActive ? .green : .orange)
-                            Spacer()
-                            Image(systemName: isLicenseActive ? "checkmark.seal.fill" : "exclamationmark.circle")
-                                .foregroundStyle(isLicenseActive ? .green : .orange)
-                        }
-                        Text(expiryText)
-                            .font(.subheadline)
-                            .foregroundStyle(.white.opacity(0.72))
-                    }
-
-                    accountCard(title: "Device & iOS", icon: "iphone") {
-                        infoRow("Device", value: AppInfo.displayMachineName)
-                        infoRow("iOS version", value: AppInfo.osVersion)
-                        HStack {
-                            Text("Device support")
-                                .foregroundStyle(.white.opacity(0.72))
-                            Spacer()
-                            Text(appState.isSupported ? "Supported" : "Not supported")
-                                .fontWeight(.semibold)
-                                .foregroundStyle(appState.isSupported ? .green : .red)
-                        }
-                        if let reason = appState.unsupportedMessage {
-                            Text(reason)
-                                .font(.footnote)
-                                .foregroundStyle(.white.opacity(0.65))
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-
-                    accountCard(title: "Official channel", icon: "paperplane.fill") {
-                        Link(destination: telegramURL) {
-                            HStack {
-                                Text("Join Vexora Pro Telegram")
-                                    .fontWeight(.semibold)
-                                Spacer()
-                                Image(systemName: "arrow.up.right")
-                            }
-                            .foregroundStyle(Color(red: 0.82, green: 0.58, blue: 1.0))
-                        }
-                        Text("Official updates and announcements")
-                            .font(.caption)
-                            .foregroundStyle(.white.opacity(0.6))
-                    }
-
-                    Text("VEXORA PRO")
-                        .font(.caption.bold())
-                        .tracking(3)
-                        .foregroundStyle(.white.opacity(0.35))
-                        .padding(.top, 10)
-                }
-                .padding(18)
-            }
-            .background(Color(red: 0.025, green: 0.025, blue: 0.065).ignoresSafeArea())
-            .navigationTitle("Account")
-            .navigationBarTitleDisplayMode(.inline)
-            .tint(Color(red: 0.78, green: 0.48, blue: 1.0))
-        }
-        .preferredColorScheme(.dark)
-    }
-
-    private func accountCard<Content: View>(
-        title: String,
-        icon: String,
-        @ViewBuilder content: () -> Content
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 13) {
-            Label(title, systemImage: icon)
-                .font(.headline)
-                .foregroundStyle(Color(red: 0.82, green: 0.62, blue: 1.0))
-            content()
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.white.opacity(0.065), in: RoundedRectangle(cornerRadius: 18))
-        .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color.purple.opacity(0.38), lineWidth: 1))
-    }
-
-    private func infoRow(_ title: String, value: String) -> some View {
-        HStack {
-            Text(title).foregroundStyle(.white.opacity(0.72))
-            Spacer()
-            Text(value).fontWeight(.semibold).foregroundStyle(.white)
-        }
-    }
-}
-
 
