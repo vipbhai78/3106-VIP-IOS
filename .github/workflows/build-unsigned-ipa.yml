@@ -1,3 +1,4 @@
+
 name: Build unsigned IPA
 
 on:
@@ -8,79 +9,150 @@ on:
     branches: [3106, main]
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
-    runs-on: macos-15-intel
-    steps:
-      - uses: actions/checkout@v4
+    runs-on: macos-15
+    timeout-minutes: 45
 
-      - name: Show Xcode and scheme
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Show runner and Xcode
         run: |
+          set -e
+          echo "Runner architecture:"
+          uname -m
+          echo "Xcode version:"
           xcodebuild -version
+          echo "Available schemes:"
           xcodebuild -list -project ThreeOneOSSix.xcodeproj
 
       - name: Policy tests
-        run: bash Tests/run_policy_tests.sh
-
-      - name: Build
         run: |
-          xcodebuild -project ThreeOneOSSix.xcodeproj -scheme 3106 \
-            -configuration Release -sdk iphoneos \
+          set -e
+          bash Tests/run_policy_tests.sh
+
+      - name: Build unsigned iOS app
+        run: |
+          set -euo pipefail
+
+          xcodebuild \
+            -project ThreeOneOSSix.xcodeproj \
+            -scheme 3106 \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
             -derivedDataPath "$RUNNER_TEMP/DerivedData" \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
             build
 
       - name: Package unsigned IPA
         run: |
-          APP=$(find "$RUNNER_TEMP/DerivedData/Build/Products/Release-iphoneos" -maxdepth 1 -type d -name "*.app" -print -quit)
+          set -euo pipefail
+
+          PRODUCTS="$RUNNER_TEMP/DerivedData/Build/Products/Release-iphoneos"
+
+          APP=$(find "$PRODUCTS" -maxdepth 1 -type d -name "*.app" -print -quit)
+
           if [[ -z "$APP" || ! -d "$APP" ]]; then
-            echo "FAIL: built .app bundle not found" >&2
-            ls -la "$RUNNER_TEMP/DerivedData/Build/Products/Release-iphoneos" || true
+            echo "FAIL: Built .app bundle not found"
+            ls -la "$PRODUCTS" || true
             exit 1
           fi
+
           INFO="$APP/Info.plist"
-          VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$INFO" 2>/dev/null || /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" ThreeOneOSSix/Info.plist)
-          BUILD=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$INFO" 2>/dev/null || /usr/libexec/PlistBuddy -c "Print :CFBundleVersion" ThreeOneOSSix/Info.plist)
-          EXECUTABLE=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$INFO" 2>/dev/null || true)
+
+          VERSION=$(/usr/libexec/PlistBuddy \
+            -c "Print :CFBundleShortVersionString" "$INFO")
+
+          BUILD=$(/usr/libexec/PlistBuddy \
+            -c "Print :CFBundleVersion" "$INFO")
+
+          EXECUTABLE=$(/usr/libexec/PlistBuddy \
+            -c "Print :CFBundleExecutable" "$INFO")
+
           if [[ -z "$EXECUTABLE" || ! -f "$APP/$EXECUTABLE" ]]; then
-            echo "FAIL: app executable missing (CFBundleExecutable=$EXECUTABLE)" >&2
+            echo "FAIL: App executable missing"
             ls -la "$APP" || true
             exit 1
           fi
-          mkdir -p Payload
-          cp -R "$APP" Payload/
-          zip -qry "Vexora-Pro-${VERSION}-unsigned.ipa" Payload
-          shasum -a 256 "Vexora-Pro-${VERSION}-unsigned.ipa"
-          echo "IPA=Vexora-Pro-${VERSION}-unsigned.ipa" >> "$GITHUB_ENV"
-          echo "IPA_VERSION=${VERSION}" >> "$GITHUB_ENV"
-          echo "IPA_BUILD=${BUILD}" >> "$GITHUB_ENV"
 
-      # Release-gate sentinel (issue #3): derive a >=16 byte string literal
-      # from the current source instead of maintaining a hardcoded constant.
-      # Swift -O inlines shorter interpolation fragments, so short probes are
-      # not reliable. Asserts the artifact was built from this source tree.
+          rm -rf Payload
+          mkdir -p Payload
+
+          cp -R "$APP" Payload/
+
+          IPA_NAME="Vexora-Pro-${VERSION}-unsigned.ipa"
+
+          zip -qry "$IPA_NAME" Payload
+
+          if [[ ! -s "$IPA_NAME" ]]; then
+            echo "FAIL: IPA file was not created"
+            exit 1
+          fi
+
+          shasum -a 256 "$IPA_NAME"
+
+          echo "IPA=$IPA_NAME" >> "$GITHUB_ENV"
+          echo "IPA_VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "IPA_BUILD=$BUILD" >> "$GITHUB_ENV"
+
+          echo "Unsigned IPA created successfully"
+          echo "Version: $VERSION"
+          echo "Build: $BUILD"
+
       - name: Verify artifact matches source
         run: |
-          APP=$(find "$RUNNER_TEMP/DerivedData/Build/Products/Release-iphoneos" -maxdepth 1 -type d -name "*.app" -print -quit)
-          EXECUTABLE=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$APP/Info.plist")
-          SENTINEL=$(grep -rhoE '"[A-Za-z0-9_./=-]{16,}"' ThreeOneOSSix --include='*.swift' \
-            | head -1 | tr -d '"')
-          if [[ -z "$SENTINEL" ]]; then
-            echo "FAIL: no >=16 byte source sentinel found" >&2
-            exit 1
-          fi
-          COUNT=$(strings "$APP/$EXECUTABLE" | grep -cF "$SENTINEL" || true)
-          if [[ "$COUNT" -lt 1 ]]; then
-            echo "FAIL: release artifact missing source sentinel '$SENTINEL'" >&2
-            echo "The packaged binary does not match the current source tree." >&2
-            exit 1
-          fi
-          echo "artifact sentinel OK (sentinel=$SENTINEL count=$COUNT)"
+          set -euo pipefail
 
-      - name: Upload artifact
+          PRODUCTS="$RUNNER_TEMP/DerivedData/Build/Products/Release-iphoneos"
+
+          APP=$(find "$PRODUCTS" -maxdepth 1 -type d -name "*.app" -print -quit)
+
+          if [[ -z "$APP" || ! -d "$APP" ]]; then
+            echo "FAIL: App bundle missing during verification"
+            exit 1
+          fi
+
+          EXECUTABLE=$(/usr/libexec/PlistBuddy \
+            -c "Print :CFBundleExecutable" "$APP/Info.plist")
+
+          if [[ ! -f "$APP/$EXECUTABLE" ]]; then
+            echo "FAIL: Executable missing"
+            exit 1
+          fi
+
+          SENTINEL=$(grep -rhoE '"[A-Za-z0-9_./=-]{16,}"' \
+            ThreeOneOSSix --include='*.swift' \
+            | head -1 | tr -d '"' || true)
+
+          if [[ -z "$SENTINEL" ]]; then
+            echo "FAIL: No >=16 byte source sentinel found"
+            exit 1
+          fi
+
+          COUNT=$(strings "$APP/$EXECUTABLE" \
+            | grep -cF "$SENTINEL" || true)
+
+          if [[ "$COUNT" -lt 1 ]]; then
+            echo "FAIL: Release artifact missing source sentinel"
+            echo "The packaged binary does not match the current source tree."
+            exit 1
+          fi
+
+          echo "Artifact sentinel verification successful"
+          echo "Sentinel: $SENTINEL"
+          echo "Count: $COUNT"
+
+      - name: Upload unsigned IPA
         uses: actions/upload-artifact@v4
         with:
           name: 3106-unsigned-ipa
-          path: "Vexora-Pro-*-unsigned.ipa"
+          path: Vexora-Pro-*-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 7
