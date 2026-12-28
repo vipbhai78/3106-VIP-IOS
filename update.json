@@ -1,8 +1,8 @@
 {
   "version": "5.3",
   "build": 42,
-  "page": "https://gitee.com/tangzhanyuan/3106/releases/tag/v3.2.13",
-  "ipa": "https://gitee.com/tangzhanyuan/3106/releases/download/v3.2.13/3106-3.2.13-unsigned.ipa",
-  "notes": "3.2.13：新增 hotd0g 后端与 local-swap 授权（支持 27.3 24C 系 build 真实探针验证）、个性定制工坊与全局功能搜索，并全面加固防白苹果写入与内核链防重启保护。",
+  "page": "",
+  "ipa": "",
+  "notes": "Updates are controlled by the owner through the VIP backend.",
   "published": "2026-12-24"
 }
