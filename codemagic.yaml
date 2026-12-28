@@ -33,10 +33,10 @@ workflows:
         script: |
           set -euo pipefail
 
-          APP="$CM_BUILD_DIR/DerivedData/Build/Products/Release-iphoneos/Vexora Pro.app"
+          APP="$CM_BUILD_DIR/DerivedData/Build/Products/Release-iphoneos/3106.app"
 
           if [ ! -d "$APP" ]; then
-            echo "ERROR: Vexora Pro.app not found!"
+            echo "ERROR: 3106.app not found!"
             echo "Available app files:"
             ls -la "$CM_BUILD_DIR/DerivedData/Build/Products/Release-iphoneos/"
             exit 1
