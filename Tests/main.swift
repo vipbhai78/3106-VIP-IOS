@@ -69,6 +69,31 @@ func expectNoThrow(_ message: String, body: () throws -> Void) {
     }
 }
 
+// KernelChainVerdict — regression guard for the iOS 17.5.1 no-op: the escape
+// probe cannot see .../Data/System on that device even when kernel R/W works,
+// so "probe failed" must degrade to limited below iOS 26, never to failure.
+expect(KernelChainPolicy.verdict(major: 17, sandboxEscapeReturn: 0, reachable: true) == .full,
+       "escape + probe passes is a full success")
+expect(KernelChainPolicy.verdict(major: 17, sandboxEscapeReturn: 0, reachable: false) == .limited,
+       "iOS 17 without a passing probe is limited")
+expect(KernelChainPolicy.verdict(major: 17, sandboxEscapeReturn: -1, reachable: false) == .limited,
+       "iOS 17 escape failure without a passing probe keeps the 3.2.6 fallback")
+expect(KernelChainPolicy.verdict(major: 17, sandboxEscapeReturn: -1, reachable: true) == .full,
+       "a passing probe is a full success even when escape returned -1")
+expect(KernelChainPolicy.verdict(major: 18, sandboxEscapeReturn: -1, reachable: false) == .limited,
+       "iOS 18 shares the iOS 17 fallback")
+expect(KernelChainPolicy.verdict(major: 26, sandboxEscapeReturn: -1, reachable: false) == .failed,
+       "iOS 26+ never uses the limited fallback")
+
+// ExploitRetryPolicy — a manual tap is an explicit retry; only running and
+// already-succeeded states stay blocked.
+expect(ExploitRetryPolicy.canStart(isRunning: false, isSuccess: false),
+       "a failed or idle state allows an explicit retry")
+expectFalse(ExploitRetryPolicy.canStart(isRunning: true, isSuccess: false),
+            "a running chain cannot be started twice")
+expectFalse(ExploitRetryPolicy.canStart(isRunning: false, isSuccess: true),
+            "a succeeded chain is not re-run")
+
 // iOS 17 kernel range
 expect(ExploitSupportPolicy.supportsKernelExploit(major: 17, minor: 0, patch: 0), "17.0 kernel")
 expect(ExploitSupportPolicy.supportsKernelExploit(major: 17, minor: 7, patch: 9), "17.7.x kernel")
@@ -124,6 +149,32 @@ expect(ExploitSupportPolicy.verifiedIOS27BuildGatedRange == "27.3 beta 1",
 expect(ExploitSupportPolicy.verifiedIOS27Builds == ["24C5037i"],
        "policy drift: exactly one 27.3 build is verified (beta 1)")
 
+// iOS 27.3 RC is served by the hotd0g backend (spec 08-00-hotd0g-backend).
+// Same build-gated contract as the worse_query row: only the verified build
+// is accepted, and only on 27.3.0.
+expect(ExploitSupportPolicy.verifiedIOS27HotD0gRange == "27.3 RC",
+       "policy drift: hotd0g range label is 27.3 RC")
+expect(ExploitSupportPolicy.verifiedIOS27HotD0gBuilds == ["24C69"],
+       "policy drift: exactly one 27.3 hotd0g build is verified (RC 24C69)")
+expect(ExploitSupportPolicy.supportsHotD0g(major: 27, minor: 3, patch: 0, build: "24C69"),
+       "27.3 RC 24C69 is served by hotd0g")
+expectFalse(ExploitSupportPolicy.supportsHotD0g(major: 27, minor: 3, patch: 0, build: "24C5037i"),
+            "27.3 beta 1 stays on worse_query, not hotd0g")
+expect(ExploitSupportPolicy.supportsHotD0g(major: 27, minor: 3, patch: 0, build: "24C5049d"),
+       "27.3 beta 2 is eligible for probe-gated hotd0g")
+expectFalse(ExploitSupportPolicy.supportsHotD0g(major: 27, minor: 3, patch: 0, build: "24Z999"),
+            "27.3 non-24C build stays rejected for hotd0g")
+expectFalse(ExploitSupportPolicy.supportsHotD0g(major: 27, minor: 3, patch: 0),
+            "27.3 hotd0g without build arg must fail closed")
+expectFalse(ExploitSupportPolicy.supportsHotD0g(major: 27, minor: 3, patch: 1, build: "24C69"),
+            "27.3.1 must be rejected even with a whitelisted hotd0g build string")
+expectFalse(ExploitSupportPolicy.supportsHotD0g(major: 27, minor: 2, patch: 0, build: "24C69"),
+            "27.2 stays on worse_query, not hotd0g")
+expect(ExploitSupportPolicy.isSupported(major: 27, minor: 3, patch: 0, build: "24C69"),
+       "27.3 RC 24C69 supported via hotd0g")
+expect(ExploitSupportPolicy.ios27BuildGatedDisplayValue == "27.3 beta 1 · 24C5037i / 27.3 RC · 24C69",
+       "policy drift: 27.3 display value must name both whitelisted builds")
+
 // bad_query range
 expect(ExploitSupportPolicy.supportsBadQuery(major: 26, minor: 0, patch: 0), "26.0 bad_query")
 expect(ExploitSupportPolicy.supportsBadQuery(major: 26, minor: 6, patch: 1), "26.6.1 bad_query")
@@ -135,7 +186,8 @@ expectFalse(ExploitSupportPolicy.supportsWorseQuery(major: 26, minor: 6, patch: 
 expect(ExploitSupportPolicy.supportsWorseQuery(major: 26, minor: 7, patch: 0), "26.7.0 worse_query")
 expect(ExploitSupportPolicy.supportsWorseQuery(major: 26, minor: 7, patch: 2), "26.7.2 worse_query")
 expect(ExploitSupportPolicy.supportsWorseQuery(major: 27, minor: 2, patch: 1), "27.2.1 worse_query")
-expectFalse(ExploitSupportPolicy.supportsWorseQuery(major: 26, minor: 7, patch: 3), "26.7.3 not worse_query")
+expect(ExploitSupportPolicy.supportsWorseQuery(major: 26, minor: 7, patch: 3), "26.7.3 worse_query")
+expectFalse(ExploitSupportPolicy.supportsWorseQuery(major: 26, minor: 7, patch: 4), "26.7.4 not worse_query")
 expect(ExploitSupportPolicy.supportsWorseQuery(major: 27, minor: 0, patch: 0), "27.0 worse_query")
 expect(ExploitSupportPolicy.supportsWorseQuery(major: 27, minor: 2, patch: 0), "27.2 worse_query")
 expect(ExploitSupportPolicy.supportsWorseQuery(major: 27, minor: 3, patch: 0, build: "24C5037i"), "27.3 beta 1 worse_query verified on hardware")
@@ -153,7 +205,7 @@ expectFalse(ExploitSupportPolicy.supportsWorseQuery(major: 28, minor: 0, patch: 
 expect(ExploitSupportPolicy.isSupported(major: 26, minor: 7, patch: 2, build: "any"), "26.7.2 supported")
 expect(ExploitSupportPolicy.isSupported(major: 27, minor: 2, patch: 0, build: "any"), "27.2 supported")
 expect(ExploitSupportPolicy.isSupported(major: 27, minor: 3, patch: 0, build: "24C5037i"), "27.3 beta 1 supported")
-expectFalse(ExploitSupportPolicy.isSupported(major: 27, minor: 3, patch: 0, build: "24C5049d"), "27.3 beta 2 unsupported after Apple patch")
+expect(ExploitSupportPolicy.isSupported(major: 27, minor: 3, patch: 0, build: "24C5049d"), "27.3 beta 2 supported via probe-gated hotd0g")
 expectFalse(ExploitSupportPolicy.isSupported(major: 27, minor: 3, patch: 0, build: "any"), "27.3 unknown build unsupported")
 expectFalse(ExploitSupportPolicy.isSupported(major: 28, minor: 0, patch: 0, build: "any"), "28.0 unsupported")
 expectFalse(ExploitSupportPolicy.isSupported(major: 16, minor: 7, patch: 0, build: "any"), "16.x unsupported")
@@ -850,10 +902,10 @@ do {
            "policy: 27.3 beta 1 verified & supported")
     expectFalse(ExploitSupportPolicy.supportsWorseQuery(major: 27, minor: 3, patch: 0, build: "24C5049d"),
                 "policy: 27.3 beta 2 blocked after Apple patch")
-    expectFalse(ExploitSupportPolicy.isSupported(major: 27, minor: 3, patch: 0, build: "24C5049d"),
-                "policy: 27.3 beta 2 not supported, no experimental fallback")
-    expectFalse(ExploitSupportPolicy.supportsWorseQuery(major: 26, minor: 7, patch: 3),
-                "policy: 26.7.3 beyond worse_query ceiling")
+    expect(ExploitSupportPolicy.isSupported(major: 27, minor: 3, patch: 0, build: "24C5049d"),
+           "policy: 27.3 beta 2 probe-gated hotd0g eligible")
+    expect(ExploitSupportPolicy.supportsWorseQuery(major: 26, minor: 7, patch: 3),
+           "policy: 26.7.3 inside worse_query verified range")
     expect(ExploitSupportPolicy.supportsBadQuery(major: 26, minor: 6, patch: 1),
            "policy: 26.6.1 still bad_query")
     expectFalse(ExploitSupportPolicy.supportsBadQuery(major: 26, minor: 6, patch: 2),
@@ -1831,6 +1883,19 @@ expect(RejectionReason.make(
     major: 17, minor: 7, patch: 9, build: "21H16", osVersion: "iOS 17.7.9 (21H16)"
 ) == nil, "non-A10 + iOS 17.7 has no rejection")
 
+// 27.3 rejection copy must name both whitelisted builds (beta 1 on
+// worse_query / RC on hotd0g) — an unlisted build has to say which builds
+// actually work.
+let ios273Reason = RejectionReason.make(
+    major: 27, minor: 3, patch: 0, build: "24Z999", osVersion: "iOS 27.3 (24Z999)"
+)
+expect(ios273Reason != nil, "27.3 non-24C build yields a rejection reason")
+expect(ios273Reason?.arguments == ["24C5037i, 24C69"],
+       "27.3 rejection names both whitelisted builds")
+expect(RejectionReason.make(
+    major: 27, minor: 3, patch: 0, build: "24C69", osVersion: "iOS 27.3 (24C69)"
+) == nil, "27.3 RC 24C69 is supported via hotd0g")
+
 // MARK: - JailbreakDetector (F-09)
 //
 // Substring matching, not path equality: rootless jailbreaks remap the
@@ -2082,6 +2147,547 @@ expectFalse(ExploitSupportPolicy.requiresExplicitUnlock(isKernelBackend: false, 
             "bad_query / worse_query never need an unlock")
 expectFalse(ExploitSupportPolicy.requiresExplicitUnlock(isKernelBackend: false, hasAccess: true),
             "a working system backend needs no unlock either")
+
+// MARK: - IOSurface UAF probe verdict mapping (spec 05-00)
+//
+// The probe itself needs IOKit on a device; the verdict mapping is pure and
+// must stay exact: a healthy 26.x device reports "controllable", a patched
+// one "unavailable", and a missing service is distinguished from a patched
+// one because the user action differs (re-sign vs stay put).
+expect(IOSurfaceUAFProbe.verdict(serviceFound: false, shape: -1, ok: 0, total: 0) == .serviceMissing,
+       "missing service is its own verdict")
+expect(IOSurfaceUAFProbe.verdict(serviceFound: true, shape: -1, ok: 0, total: 0) == .unavailable,
+       "calibration failure is unavailable")
+expect(IOSurfaceUAFProbe.verdict(serviceFound: true, shape: 1, ok: 0, total: 120) == .unavailable,
+       "no healthy iteration is unavailable")
+expect(IOSurfaceUAFProbe.verdict(serviceFound: true, shape: 1, ok: 120, total: 120) == .controllable,
+       "120/120 is controllable")
+expect(IOSurfaceUAFProbe.verdict(serviceFound: true, shape: 1, ok: 60, total: 120) == .partial,
+       "a partial run is partial")
+expect(IOSurfaceUAFProbe.verdict(serviceFound: true, shape: 1, ok: 40, total: 40) == .partial,
+       "a timeout-shortened perfect run is still not proven controllable")
+
+expect(IOSurfaceUAFProbe.exportLine(nil) == "IOSurface UAF: not-run",
+       "unrun export line is explicit")
+
+let uafSample = IOSurfaceUAFResult(
+    verdict: .controllable, ok: 120, total: 120, shape: 1,
+    timedOut: false, elapsedMS: 84, failCodes: nil,
+    osVersion: "26.4", build: "23E246", machine: "iPhone17,1",
+    at: Date(timeIntervalSince1970: 0))
+let uafLine = IOSurfaceUAFProbe.exportLine(uafSample)
+expect(uafLine.contains("controllable"), "export names the verdict")
+expect(uafLine.contains("120/120"), "export carries the count")
+expect(uafLine.contains("build=23E246"), "export carries the build")
+
+// MARK: - Ad-lock policy / catalog / stores (spec 06-00-adlock-cache-sync)
+
+let adContainerRoot = "/var/mobile/Containers/Data/Application/11111111-2222-3333"
+let adGroupRoot = "/var/mobile/Containers/Shared/AppGroup/group.com.example.chat"
+
+expect(
+    AdLockPolicy.canonicalVarPath("/private/var/mobile/Containers/Data/Application/X/") ==
+        "/var/mobile/Containers/Data/Application/X",
+    "canonical path strips /private and trailing slash"
+)
+expect(
+    AdLockPolicy.containerInfo(for: adContainerRoot + "/Library/Caches/SplashAd")?.containerID ==
+        "11111111-2222-3333",
+    "app container id is parsed"
+)
+expect(
+    AdLockPolicy.containerInfo(for: adGroupRoot + "/Documents/splash_ad.json")?.isAppGroup == true,
+    "AppGroup path is recognised"
+)
+expect(
+    AdLockPolicy.containerInfo(for: "/var/mobile/Containers/Data/PluginKitPlugin/X") == nil,
+    "PluginKit containers are not ad targets"
+)
+
+let adAllowed = AdLockPolicy.validateTarget(
+    path: adContainerRoot + "/Library/Caches/SplashAd",
+    isDirectory: true,
+    ownerAccountName: "mobile",
+    isSymbolicLink: false,
+    selfBundleID: "com.qingtang.3106",
+    selfAppGroupID: "group.com.qingtang.3106",
+    resolvedContainerID: "com.example.chat"
+)
+expect(adAllowed.allowed, "a cache subpath in a mobile-owned app container is allowed")
+
+let adRootRejected = AdLockPolicy.validateTarget(
+    path: adContainerRoot,
+    isDirectory: true,
+    ownerAccountName: "mobile",
+    isSymbolicLink: false,
+    selfBundleID: "com.qingtang.3106",
+    resolvedContainerID: "com.example.chat"
+)
+expect(adRootRejected.failure == .containerRoot, "container root is rejected")
+
+let adDownloads = AdLockPolicy.validateTarget(
+    path: adContainerRoot + "/Downloads/ad",
+    isDirectory: true,
+    ownerAccountName: "mobile",
+    isSymbolicLink: false,
+    selfBundleID: "com.qingtang.3106",
+    resolvedContainerID: "com.example.chat"
+)
+expect(adDownloads.failure == .downloads, "Downloads is rejected")
+
+let adPreferences = AdLockPolicy.validateTarget(
+    path: adContainerRoot + "/Library/Preferences/com.example.chat.plist",
+    isDirectory: false,
+    ownerAccountName: "mobile",
+    isSymbolicLink: false,
+    selfBundleID: "com.qingtang.3106",
+    resolvedContainerID: "com.example.chat"
+)
+expect(adPreferences.failure == .mainPreferences, "main preference plist is rejected")
+
+let adSymlink = AdLockPolicy.validateTarget(
+    path: adContainerRoot + "/Library/Caches/SplashAd",
+    isDirectory: true,
+    ownerAccountName: "mobile",
+    isSymbolicLink: true,
+    selfBundleID: "com.qingtang.3106",
+    resolvedContainerID: "com.example.chat"
+)
+expect(adSymlink.failure == .symbolicLink, "symlink is rejected")
+
+let adRootOwner = AdLockPolicy.validateTarget(
+    path: adContainerRoot + "/Library/Caches/SplashAd",
+    isDirectory: true,
+    ownerAccountName: "root",
+    isSymbolicLink: false,
+    selfBundleID: "com.qingtang.3106",
+    resolvedContainerID: "com.example.chat"
+)
+expect(adRootOwner.failure == .ownerMismatch, "root-owned target is rejected")
+
+let adSelf = AdLockPolicy.validateTarget(
+    path: adContainerRoot + "/Library/Caches/SplashAd",
+    isDirectory: true,
+    ownerAccountName: "mobile",
+    isSymbolicLink: false,
+    selfBundleID: "com.qingtang.3106",
+    resolvedContainerID: "com.qingtang.3106"
+)
+expect(adSelf.failure == .ignoredContainer, "the app itself is not a target")
+
+let adSystemGroup = AdLockPolicy.validateTarget(
+    path: "/var/mobile/Containers/Shared/AppGroup/group.com.apple.something/Library/Caches/x",
+    isDirectory: true,
+    ownerAccountName: "mobile",
+    isSymbolicLink: false,
+    selfBundleID: "com.qingtang.3106"
+)
+expect(adSystemGroup.failure == .ignoredContainer, "Apple AppGroups are ignored")
+
+let watchRule = AdLockRule(kind: .bundleID, target: "com.smzdm.client.ios")
+expect(
+    AdLockPolicy.isWhitelistedContainer(
+        id: "com.smzdm.client.ios", isAppGroup: false, rules: [watchRule]
+    ),
+    "bundle whitelist matches the app"
+)
+expectFalse(
+    AdLockPolicy.isWhitelistedContainer(
+        id: "com.smzdm.client.ios2", isAppGroup: false, rules: [watchRule]
+    ),
+    "bundle whitelist is exact, not a prefix"
+)
+let chatGroupRule = AdLockRule(kind: .bundleID, target: "com.tencent.xin")
+expect(
+    AdLockPolicy.isWhitelistedContainer(
+        id: "group.com.tencent.xin", isAppGroup: true, rules: [chatGroupRule]
+    ),
+    "an app rule covers its group.<bundle> AppGroup"
+)
+expectFalse(
+    AdLockPolicy.isWhitelistedContainer(
+        id: "group.com.example.other", isAppGroup: true, rules: [chatGroupRule]
+    ),
+    "unrelated AppGroups stay active"
+)
+let pathRule = AdLockRule(
+    kind: .path,
+    target: "/private/var/mobile/Containers/Data/Application/X/Library/Caches/SplashAd"
+)
+expect(
+    AdLockPolicy.isPathWhitelisted(
+        "/var/mobile/Containers/Data/Application/X/Library/Caches/SplashAd",
+        rules: [pathRule]
+    ),
+    "path whitelist compares canonical paths"
+)
+
+expect(AdLockPolicy.classifyAdFolder(name: "KSAdSDK") != nil, "KSAdSDK is an ad folder")
+expect(AdLockPolicy.classifyAdFolder(name: "SplashAdCache") != nil, "SplashAdCache is an ad folder")
+expect(AdLockPolicy.classifyAdFolder(name: "SplashBoard") == nil, "SplashBoard is never touched")
+expect(AdLockPolicy.classifyAdFolder(name: "WebKit") == nil, "WebKit is never touched")
+expect(AdLockPolicy.classifyAdFolder(name: "RandomCache") == nil, "unrelated caches are not targeted")
+expect(
+    AdLockPolicy.splitBoundaryTokens("SplashAdCache") == ["splash", "ad", "cache"],
+    "camelCase tokenisation is boundary-safe"
+)
+
+expect(AdLockCatalog.payload(forConfigFileName: "splash_ad.json") == .json, "JSON config is classified")
+expect(AdLockCatalog.payload(forConfigFileName: "splashad.plist") == .plist, "plist config is classified")
+expect(AdLockCatalog.payload(forConfigFileName: "random.dat") == nil, "unknown files are not configs")
+
+if let jsonPayload = AdLockPolicy.emptyPayload(forConfigFileName: "splash_ad.json"),
+   let object = try? JSONSerialization.jsonObject(with: jsonPayload) {
+    expect(object is [String: Any], "empty JSON payload is a valid dictionary")
+} else {
+    expect(false, "empty JSON payload is valid")
+}
+if let plistPayload = AdLockPolicy.emptyPayload(forConfigFileName: "splashad.plist"),
+   let object = try? PropertyListSerialization.propertyList(
+       from: plistPayload, options: [], format: nil
+   ) {
+    expect(object is [String: Any], "empty plist payload is a valid dictionary")
+} else {
+    expect(false, "empty plist payload is valid")
+}
+
+func adCatalogHasPath(_ bundleID: String, _ relativePath: String) -> Bool {
+    AdLockCatalog.knownPaths(for: bundleID).contains { $0.relativePath == relativePath }
+}
+expect(AdLockCatalog.knownPaths.count == 26, "catalog covers 26 bundle IDs")
+expect(
+    AdLockCatalog.knownPaths.values.reduce(0) { $0 + $1.count } == 65,
+    "catalog carries 65 curated paths"
+)
+expect(adCatalogHasPath("com.taobao.taobao4iphone", "Documents/TBDocuments/bootImagesDoc"),
+       "Taobao bootImagesDoc is present")
+expect(adCatalogHasPath("com.360buy.jdmobile", "Library/Caches/startADImage"),
+       "JD startADImage is present")
+expect(adCatalogHasPath("com.dianping.dpscope", "Documents/splashes_new"),
+       "Dianping splashes_new is present")
+expect(adCatalogHasPath("cn.10086.app", "Library/DownloadCenter"),
+       "China Mobile DownloadCenter is present")
+expect(adCatalogHasPath("com.tencent.live4iphone", "Library/Caches/QAD/PreloadImageAdOrderCache"),
+       "Tencent Video QAD path is present")
+expect(adCatalogHasPath("com.dragon.read", "Documents/TTAdSplashSimpleCache"),
+       "Fanqie TTAdSplashSimpleCache is present")
+expect(adCatalogHasPath("ctrip.com", "Library/Caches/LoadingImages"),
+       "Ctrip LoadingImages is present")
+expect(AdLockCatalog.adSDKTokens.count >= 80, "SDK marker table is broad")
+expect(AdLockCatalog.officialDisplayNames.count >= 7, "seven-app display map exists")
+expect(
+    AdLockCatalog.displayName(bundleID: "com.360buy.jdmobile", languageCode: "zh-Hans", fallback: nil) == "京东",
+    "official JD name wins over the fallback"
+)
+
+let adTestSuite = "adlock.policy.tests.\(UUID().uuidString)"
+if let adTestDefaults = UserDefaults(suiteName: adTestSuite) {
+    adTestDefaults.removePersistentDomain(forName: adTestSuite)
+    let whitelist = AdLockWhitelistStore(
+        defaults: adTestDefaults,
+        storageKey: "test.whitelist",
+        seededKey: "test.seeded"
+    )
+    expect(whitelist.containsExactBundleRule("com.smzdm.client.ios"), "crash guard is seeded once")
+    expect(
+        whitelist.isContainerWhitelisted(id: "com.smzdm.client.ios", isAppGroup: false),
+        "seeded crash guard whitelists the app"
+    )
+    let addedRule = whitelist.addBundleRule(bundleOrGroupID: "com.example.chat")
+    expect(addedRule != nil, "manual bundle rule can be added")
+    expect(
+        whitelist.isContainerWhitelisted(id: "group.com.example.chat", isAppGroup: true),
+        "manual app rule covers its AppGroup"
+    )
+    let validWatchPath = adContainerRoot + "/Library/Caches/SplashAd"
+    let pathAdd = whitelist.addPathRule(
+        rawPath: validWatchPath,
+        selfBundleID: "com.qingtang.3106",
+        selfAppGroupID: "group.com.qingtang.3106"
+    )
+    if case .success = pathAdd {
+        expect(whitelist.isPathWhitelisted(validWatchPath), "manual path rule is stored")
+    } else {
+        expect(false, "allowed path rule is accepted")
+    }
+    let rootAdd = whitelist.addPathRule(
+        rawPath: adContainerRoot,
+        selfBundleID: "com.qingtang.3106"
+    )
+    if case .failure(let failure) = rootAdd {
+        expect(failure == .containerRoot, "root path rule is rejected")
+    } else {
+        expect(false, "root path rule is rejected")
+    }
+    if let addedRule {
+        whitelist.remove(ruleID: addedRule.id)
+        expectFalse(
+            whitelist.isContainerWhitelisted(id: "com.example.chat", isAppGroup: false),
+            "removing a rule clears the whitelist"
+        )
+    }
+
+    let customStore = AdLockCustomWatchStore(defaults: adTestDefaults, storageKey: "test.custom")
+    let customAdd = customStore.addValidatedRule(
+        rawPath: validWatchPath,
+        selfBundleID: "com.qingtang.3106",
+        selfAppGroupID: "group.com.qingtang.3106"
+    )
+    if case .success(let customRule) = customAdd {
+        expect(customStore.contains(canonicalPath: validWatchPath), "custom path is stored")
+        customStore.remove(fullPath: customRule.fullPath)
+        expectFalse(customStore.contains(canonicalPath: validWatchPath), "custom path is removable")
+    } else {
+        expect(false, "allowed custom path is accepted")
+    }
+    let customDownloads = customStore.addValidatedRule(
+        rawPath: adContainerRoot + "/Downloads/ad",
+        selfBundleID: "com.qingtang.3106"
+    )
+    if case .failure(let failure) = customDownloads {
+        expect(failure == .downloads, "custom Downloads path is rejected")
+    } else {
+        expect(false, "custom Downloads path is rejected")
+    }
+    adTestDefaults.removePersistentDomain(forName: adTestSuite)
+} else {
+    expect(false, "test defaults suite is available")
+}
+
+// MARK: - Battery native-info policy (spec 06-00)
+
+expect(BatteryNativeInfoPolicy.isNative(machineModel: "iPhone15,4"),
+       "iPhone 15 reports native battery info")
+expect(BatteryNativeInfoPolicy.isNative(machineModel: "iPhone15,5"),
+       "iPhone 15 Plus reports native battery info")
+expectFalse(BatteryNativeInfoPolicy.isNative(machineModel: "iPhone15,2"),
+            "iPhone 14 Pro is not treated as native")
+expect(BatteryNativeInfoPolicy.isNative(machineModel: "iPhone16,1"),
+       "iPhone 15 Pro reports native battery info")
+expect(BatteryNativeInfoPolicy.isNative(machineModel: "iPhone19,1"),
+       "future iPhone models stay native")
+expectFalse(BatteryNativeInfoPolicy.isNative(machineModel: "iPhone14,7"),
+            "older iPhone models are not native")
+expect(BatteryNativeInfoPolicy.isNative(machineModel: "iPad14,8"),
+       "modern iPad is native")
+expect(BatteryNativeInfoPolicy.isNative(machineModel: "iPad16,3"),
+       "iPad 16,x is native")
+expectFalse(BatteryNativeInfoPolicy.isNative(machineModel: "iPad13,4"),
+            "older iPad is not native")
+expectFalse(BatteryNativeInfoPolicy.isNative(machineModel: ""),
+            "an empty machine string is not native")
+
+// MARK: - Wi-Fi username compatibility (spec 06-00)
+
+let adWifiPIN = "654321"
+func adBasicHeader(user: String, password: String) -> String {
+    "Basic " + Data("\(user):\(password)".utf8).base64EncodedString()
+}
+expect(WiFiSharePolicy.isAuthorized(
+    header: WiFiSharePolicy.expectedAuthorization(pin: adWifiPIN),
+    pin: adWifiPIN
+), "the canonical token still authenticates")
+expect(WiFiSharePolicy.isAuthorized(
+    header: adBasicHeader(user: WiFiSharePolicy.username, password: adWifiPIN),
+    pin: adWifiPIN
+), "the documented username authenticates")
+expect(WiFiSharePolicy.isAuthorized(
+    header: adBasicHeader(user: WiFiSharePolicy.username.uppercased(), password: adWifiPIN),
+    pin: adWifiPIN
+), "username matching is case-insensitive")
+expect(WiFiSharePolicy.isAuthorized(
+    header: adBasicHeader(user: "", password: adWifiPIN),
+    pin: adWifiPIN
+), "an empty username is accepted")
+expectFalse(WiFiSharePolicy.isAuthorized(
+    header: adBasicHeader(user: "someone", password: adWifiPIN),
+    pin: adWifiPIN
+), "a different username is rejected")
+expectFalse(WiFiSharePolicy.isAuthorized(
+    header: adBasicHeader(user: WiFiSharePolicy.username, password: "000000"),
+    pin: adWifiPIN
+), "a wrong PIN is rejected")
+expectFalse(WiFiSharePolicy.isAuthorized(header: nil, pin: adWifiPIN),
+            "a missing header is rejected")
+expectFalse(WiFiSharePolicy.isAuthorized(header: adBasicHeader(user: "", password: ""),
+                                         pin: ""),
+            "an empty PIN is rejected")
+
+// MARK: - Sentinel detection (spec 06-00)
+
+let adSentinelRoot = FileManager.default.temporaryDirectory
+    .appendingPathComponent("adlock-sentinel-\(UUID().uuidString)", isDirectory: true)
+let adSentinelDirectory = adSentinelRoot
+    .appendingPathComponent("Library/Caches/SplashAd", isDirectory: true)
+try? FileManager.default.createDirectory(
+    at: adSentinelDirectory,
+    withIntermediateDirectories: true
+)
+expectFalse(AdLockSentinel.isLockedDirectory(atPath: adSentinelDirectory.path),
+            "a directory without a sentinel is not locked")
+expectFalse(AdLockSentinel.containsLockedDirectory(inSubtree: adSentinelRoot.path),
+            "a subtree without a sentinel is not protected")
+let adSentinelPath = adSentinelDirectory
+    .appendingPathComponent(AdLockCatalog.sentinelFileName)
+FileManager.default.createFile(atPath: adSentinelPath.path, contents: Data())
+expect(AdLockSentinel.isLockedDirectory(atPath: adSentinelDirectory.path),
+        "a direct sentinel marks the directory locked")
+expect(AdLockSentinel.containsLockedDirectory(inSubtree: adSentinelRoot.path),
+        "a nested sentinel protects the whole subtree")
+try? FileManager.default.removeItem(at: adSentinelRoot)
+
+// MARK: - Gestalt boot safety (spec 07-00)
+
+expect(GestaltBootSafetyPolicy.classify(GestaltBootSafetyPolicy.IdentityKey.productType) == .identity,
+       "product type is an identity key")
+expect(GestaltBootSafetyPolicy.classify(GestaltBootSafetyPolicy.IdentityKey.artwork) == .identity,
+       "artwork container is an identity key")
+expect(GestaltBootSafetyPolicy.classify(GestaltBootSafetyPolicy.CapabilityKey.dynamicIsland) == .bootCapability,
+       "dynamic island is a boot capability")
+expect(GestaltBootSafetyPolicy.classify("UIParallaxCapability") == .runtime,
+       "a harmless cache key stays runtime")
+
+for key in GestaltBootSafetyPolicy.IdentityKey.bootCritical {
+    expect(GestaltBootSafetyPolicy.decide(
+        key: key, machine: "iPhone16,1", osMajor: 27,
+        currentValue: true, requested: false
+    ) == .deny(.identityKey), "boot identity key \(key) is never writable")
+}
+for key in GestaltBootSafetyPolicy.IdentityKey.all {
+    expect(GestaltBootSafetyPolicy.isProtectedFieldKey(key),
+           "field editor protects identity key \(key)")
+}
+
+// Capability direction rules.
+expect(GestaltBootSafetyPolicy.decide(
+    key: GestaltBootSafetyPolicy.CapabilityKey.dynamicIsland,
+    machine: "iPhone12,1", osMajor: 18, currentValue: false, requested: true
+) == .deny(.unverifiedCapability),
+       "enabling dynamic island on an unsupported phone is refused")
+expect(GestaltBootSafetyPolicy.decide(
+    key: GestaltBootSafetyPolicy.CapabilityKey.dynamicIsland,
+    machine: "iPhone16,1", osMajor: 18, currentValue: false, requested: true
+) == .allow,
+       "enabling dynamic island on a native phone is allowed")
+expect(GestaltBootSafetyPolicy.decide(
+    key: GestaltBootSafetyPolicy.CapabilityKey.aod,
+    machine: "iPhone16,1", osMajor: 27, currentValue: true, requested: false
+) == .allow,
+       "turning AOD off is always allowed (recovery)")
+expect(GestaltBootSafetyPolicy.decide(
+    key: GestaltBootSafetyPolicy.CapabilityKey.aod,
+    machine: "iPhone16,1", osMajor: 27, currentValue: true, requested: true
+) == .allow,
+       "leaving a native capability on is a no-op")
+expect(GestaltBootSafetyPolicy.decide(
+    key: GestaltBootSafetyPolicy.CapabilityKey.aod,
+    machine: "iPhone12,1", osMajor: 18, currentValue: false, requested: true
+) == .deny(.unverifiedCapability),
+       "enabling AOD on an unsupported phone is refused")
+expect(GestaltBootSafetyPolicy.decide(
+    key: GestaltBootSafetyPolicy.CapabilityKey.appIntelligence,
+    machine: "iPhone16,1", osMajor: 18, currentValue: false, requested: true
+) == .allow,
+       "native AI hardware may enable the AI slot")
+expect(GestaltBootSafetyPolicy.decide(
+    key: GestaltBootSafetyPolicy.CapabilityKey.appIntelligence,
+    machine: "iPhone14,7", osMajor: 18, currentValue: false, requested: true
+) == .deny(.unverifiedCapability),
+       "non-AI hardware may not enable the AI slot")
+expect(GestaltBootSafetyPolicy.decide(
+    key: GestaltBootSafetyPolicy.CapabilityKey.liquidGlassLowPower,
+    machine: "iPhone16,1", osMajor: 27, currentValue: false, requested: true
+) == .deny(.unverifiedCapability),
+       "liquid glass stays fail-closed until verified")
+expect(GestaltBootSafetyPolicy.decide(
+    key: GestaltBootSafetyPolicy.CapabilityKey.stageManager,
+    machine: "iPad16,3", osMajor: 27, currentValue: false, requested: true
+) == .allow,
+       "M-series iPads may enable stage manager")
+expect(GestaltBootSafetyPolicy.decide(
+    key: GestaltBootSafetyPolicy.CapabilityKey.stageManager,
+    machine: "iPad8,1", osMajor: 18, currentValue: false, requested: true
+) == .deny(.unverifiedCapability),
+       "older iPads may not enable stage manager")
+expect(GestaltBootSafetyPolicy.decideValueWrite(
+    key: GestaltBootSafetyPolicy.IdentityKey.productType
+) == .deny(.identityKey),
+       "value writes to boot identity keys are refused")
+expect(GestaltBootSafetyPolicy.classify(
+    GestaltBootSafetyPolicy.IdentityKey.modelNumber
+) == .runtime, "regulatory model number is not a boot identity key")
+expect(GestaltBootSafetyPolicy.isProtectedFieldKey(
+    GestaltBootSafetyPolicy.IdentityKey.modelNumber
+), "field editor still protects the regulatory model number")
+expect(GestaltBootSafetyPolicy.decideValueWrite(
+    key: "UIParallaxCapability"
+) == .allow, "value writes to runtime keys stay allowed")
+
+// Backup compatibility.
+func makeGestaltBackup(uuid: String, cacheData: Data?) -> Data {
+    var root: [String: Any] = ["CacheUUID": uuid]
+    if let cacheData { root["CacheData"] = cacheData }
+    return (try? PropertyListSerialization.data(
+        fromPropertyList: root, format: .binary, options: 0
+    )) ?? Data()
+}
+let compatibleBackup = makeGestaltBackup(uuid: "AAAA", cacheData: Data(repeating: 0, count: 9))
+expect(GestaltBackupCompatibility.check(
+    plistData: compatibleBackup, expectedUUID: "aaaa", expectedCacheDataLength: 9
+) == .compatible, "case-insensitive UUID and exact CacheData length restore")
+expect(GestaltBackupCompatibility.check(
+    plistData: makeGestaltBackup(uuid: "BBBB", cacheData: Data(repeating: 0, count: 9)),
+    expectedUUID: "AAAA", expectedCacheDataLength: 9
+) == .cacheUUIDMismatch("BBBB"), "a backup from another OS build is refused")
+expect(GestaltBackupCompatibility.check(
+    plistData: makeGestaltBackup(uuid: "AAAA", cacheData: Data(repeating: 0, count: 8)),
+    expectedUUID: "AAAA", expectedCacheDataLength: 9
+) == .cacheDataLengthMismatch(expected: 9, actual: 8),
+       "a cache layout mismatch is refused")
+expect(GestaltBackupCompatibility.check(
+    plistData: Data([0x00, 0x01, 0x02]), expectedUUID: "AAAA", expectedCacheDataLength: nil
+) == .notAPlist, "a non-plist backup is refused")
+expect(GestaltBackupCompatibility.check(
+    plistData: makeGestaltBackup(uuid: "AAAA", cacheData: nil),
+    expectedUUID: "AAAA", expectedCacheDataLength: 9
+) == .missingCacheData, "a backup without CacheData is refused when the layout has it")
+
+// Raw Hex / Plist editor path guard.
+expect(FileEditSafetyPolicy.blockedReason(
+    for: "/private/var/containers/Shared/SystemGroup/systemgroup.com.apple.mobilegestaltcache/Library/Caches/com.apple.MobileGestalt.plist"
+) == "filereplace.blocked.prefix",
+       "the raw editors cannot write the MobileGestalt system group")
+expect(FileEditSafetyPolicy.blockedReason(
+    for: "/var/containers/Shared/SystemGroup/anything/x.plist"
+) == "filereplace.blocked.prefix",
+       "the /var spelling of the system group is blocked too")
+expect(FileEditSafetyPolicy.blockedReason(
+    for: "/private/var/mobile/Containers/Data/Application/ABCD/Documents/config.plist"
+) == nil, "application container files stay editable")
+expect(FileEditSafetyPolicy.blockedReason(
+    for: "/private/var/mobile/Containers/Shared/AppGroup/G/Library/ConfigurationProfiles/SharedDeviceConfiguration.plist"
+) == "filereplace.blocked.file_name",
+       "the configuration-profile plist is blocked even inside an App Group")
+expect(FileEditSafetyPolicy.blockedReason(
+    for: "/System/Library/CoreServices/SystemVersion.plist"
+) == "filereplace.blocked.prefix", "system files stay read-only")
+
+runExtraTests_kernel()
+runExtraTests_mg()
+runExtraTests_fs()
+runExtraTests_container()
+runExtraTests_errorCodes()
+runExtraPFX()
+runExtraKLX()
+runExtraCFX()
+runExtraSBX()
+runExtraHLX()
+runExtraKPZ()
+runExtraASX()
+runExtraRMX()
+runExtraDGZ()
+runExtraAVX()
+runExtraHubSearchTests()
 
 if failures == 0 {
     print("PASS: \(checks) policy checks")

@@ -21,9 +21,7 @@ struct PatchProjectsView: View {
     @Environment(\.appLanguage) private var language
     @EnvironmentObject private var draftCoordinator: PatchDraftCoordinator
     @EnvironmentObject private var store: PatchProjectStore
-    @State private var remoteAddEnabled = false
     @AppStorage(FeatureVisibility.cleanerStorageKey) private var cleanerEnabled = true
-    @AppStorage("vip.license.expires_at") private var licenseExpiresAt = 0
     @State private var showCreate = false
     @State private var showImporter = false
     @State private var showWallpaperImporter = false
@@ -95,115 +93,109 @@ struct PatchProjectsView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView(showsIndicators: false) {
-                VStack(spacing: 12) {
-                    ZStack {
-                        Text("Features")
-                            .font(.system(size: 24, weight: .bold, design: .rounded))
-                            .foregroundStyle(.white)
-                        HStack {
-                            Spacer()
-                            if remoteAddEnabled {
-                                Menu {
-                                    Button {
-                                        showCreate = true
+            VStack(spacing: 0) {
+                AppSearchField(
+                    text: $searchText,
+                    prompt: language.text("installed.search"),
+                    clearLabel: language.text("common.clear")
+                )
+                Divider()
+                List {
+                    if !hasLocalContent && (store.isBusy || isImportingWallpapers) {
+                        loadingState
+                            .listRowSeparator(.hidden)
+                    } else if !hasLocalContent {
+                        emptyState
+                            .listRowSeparator(.hidden)
+                    } else if !hasSearchResults && !store.isBusy {
+                        searchEmptyState
+                            .listRowSeparator(.hidden)
+                    } else {
+                        if !filteredItems.isEmpty {
+                            Section(language.text("patch.title")) {
+                                ForEach(filteredItems) { item in
+                                    itemRow(item)
+                                }
+                                .onDelete { offsets in
+                                    offsets.map { filteredItems[$0] }.forEach(store.delete)
+                                }
+                            }
+                        }
+                        if !filteredWallpaperPackages.isEmpty {
+                            Section(language.text("tab.wallpapers")) {
+                                ForEach(filteredWallpaperPackages) { package in
+                                    NavigationLink {
+                                        InstalledWallpaperPackageDetailView(
+                                            package: package,
+                                            onApplied: reloadWallpaperPackages
+                                        )
                                     } label: {
-                                        Label(language.text("patch.new"), systemImage: "doc.badge.plus")
+                                        wallpaperRow(package)
                                     }
-                                    Button {
-                                        showImporter = true
-                                    } label: {
-                                        Label(language.text("patch.import"), systemImage: "square.and.arrow.down")
-                                    }
-                                    Button {
-                                        showWallpaperImporter = true
-                                    } label: {
-                                        Label(language.text("wallpaper.import"), systemImage: "photo.badge.plus")
-                                    }
-                                } label: {
-                                    if store.isBusy || isImportingWallpapers {
-                                        ProgressView()
-                                    } else {
-                                        Image(systemName: "plus.circle.fill")
-                                            .font(.title3)
+                                    .swipeActions(
+                                        edge: .trailing,
+                                        allowsFullSwipe: false
+                                    ) {
+                                        Button(role: .destructive) {
+                                            wallpaperPendingDeletion = package
+                                        } label: {
+                                            Label(
+                                                language.text("common.delete"),
+                                                systemImage: "trash"
+                                            )
+                                        }
                                     }
                                 }
-                                .tint(Color(red: 0.78, green: 0.48, blue: 1.0))
-                                .disabled(store.isBusy || isImportingWallpapers)
-                                .accessibilityLabel(language.text("patch.add"))
                             }
                         }
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 6)
-                    .padding(.bottom, 2)
-
-                    if licenseExpiresAt > 0 {
-                        let expiryDate = Date(timeIntervalSince1970: TimeInterval(licenseExpiresAt))
-                        HStack(spacing: 14) {
-                            Image(systemName: "crown.fill")
-                                .font(.title2)
-                                .foregroundStyle(Color(red: 0.72, green: 0.55, blue: 1.0))
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text("Premium Access")
-                                    .font(.headline.weight(.semibold))
-                                    .foregroundStyle(.white)
-                                Text("License active")
-                                    .font(.caption)
-                                    .foregroundStyle(.white.opacity(0.65))
-                            }
-                            Spacer(minLength: 8)
-                            VStack(alignment: .trailing, spacing: 3) {
-                                Text("Expires in")
-                                    .font(.caption)
-                                    .foregroundStyle(.white.opacity(0.7))
-                                Group {
-                                    if expiryDate > Date() {
-                                        Text(expiryDate, style: .timer)
-                                    } else {
-                                        Text("Expired")
-                                    }
-                                }
-                                .font(.system(.subheadline, design: .rounded).weight(.bold))
-                                .monospacedDigit()
-                                .foregroundStyle(Color(red: 0.82, green: 0.70, blue: 1.0))
-                            }
+                    if cleanerEnabled {
+                        Section(language.text("repository.utilities")) {
+                            cleanerRow
                         }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 14)
-                        .background(
-                            LinearGradient(
-                                colors: [
-                                    Color(red: 0.16, green: 0.12, blue: 0.32),
-                                    Color(red: 0.09, green: 0.11, blue: 0.23)
-                                ],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            ),
-                            in: RoundedRectangle(cornerRadius: 18)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 18)
-                                .stroke(Color.purple.opacity(0.45), lineWidth: 1)
-                        )
                     }
-
-                    // Cat brand animation is intentionally above the three patch sections, after Premium Access.
-                    VexoraBrandAnimationView()
-
-                    QuickPatchSlotsView()
-                        .environmentObject(store)
                 }
-                .padding(.horizontal, 12)
-                .padding(.top, 2)
-                .padding(.bottom, 18)
-                .frame(maxWidth: 680)
-                .frame(maxWidth: .infinity)
+                .listStyle(.insetGrouped)
             }
-            .background(Color.black.ignoresSafeArea())
-            .toolbar(.hidden, for: .navigationBar)
-            .tint(Color(red: 0.66, green: 0.48, blue: 1.0))
-            .preferredColorScheme(.dark)
+            .navigationTitle(language.text("tab.installed"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Menu {
+                        Button {
+                            showCreate = true
+                        } label: {
+                            Label(language.text("patch.new"), systemImage: "doc.badge.plus")
+                        }
+                        Button {
+                            showImporter = true
+                        } label: {
+                            Label(language.text("patch.import"), systemImage: "square.and.arrow.down")
+                        }
+                        Button {
+                            showWallpaperImporter = true
+                        } label: {
+                            Label(
+                                language.text("wallpaper.import"),
+                                systemImage: "photo.badge.plus"
+                            )
+                        }
+                    } label: {
+                        if store.isBusy || isImportingWallpapers {
+                            ProgressView()
+                        } else {
+                            Image(systemName: "plus")
+                        }
+                    }
+                    .disabled(store.isBusy || isImportingWallpapers)
+                    .accessibilityLabel(language.text("patch.add"))
+                }
+                AppUtilityToolbar(
+                    language: language,
+                    onOpenSettings: onOpenSettings,
+                    onOpenLogs: onOpenLogs
+                )
+            }
             .sheet(isPresented: $showImporter) {
                 FileDocumentPicker(
                     allowedContentTypes: PatchPackagePickerPolicy.allowedContentTypes,
@@ -282,15 +274,6 @@ struct PatchProjectsView: View {
                 )
             }
             .onAppear {
-                Task {
-                    if let url = URL(string: "https://api.panelreseller.shop/v1/patches"),
-                       let (data, response) = try? await URLSession.shared.data(from: url),
-                       (response as? HTTPURLResponse)?.statusCode == 200,
-                       let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                       let enabled = object["add_enabled"] as? Bool {
-                        await MainActor.run { remoteAddEnabled = enabled }
-                    }
-                }
                 reloadWallpaperPackages()
                 consumeExternalImport()
 #if targetEnvironment(simulator)

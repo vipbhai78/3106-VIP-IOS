@@ -7,15 +7,29 @@ enum AppUpdateChecker {
     /// unauthenticated API (60 req/h per IP); 30 minutes matches the typical
     /// session-cadence a user needs to learn about a fresh release.
     static let foregroundThrottleInterval: TimeInterval = 5 * 60
-    // Points at the 3106 fork; a missing repository simply disables update
-    // prompts until the final distribution address is provided.
-    static let apiURL = URL(string: "https://api.github.com/repos/QuinnTang74/3106/releases/latest")!
-    static let fallbackURL = URL(string: "https://github.com/QuinnTang74/3106/releases/latest")!
+    // Distribution lives on Gitee; every update endpoint points at the
+    // tangzhanyuan/3106 repository. A missing repository simply disables
+    // update prompts instead of failing loudly.
+    static let apiURL = URL(string: "https://gitee.com/api/v5/repos/tangzhanyuan/3106/releases/latest")!
+    static let fallbackURL = URL(string: "https://gitee.com/tangzhanyuan/3106/releases/latest")!
+    /// Gitee's release payload carries no `html_url`, so the human-facing page
+    /// is composed from the tag name.
+    static let releasePageBase = "https://gitee.com/tangzhanyuan/3106/releases/tag/"
+
+    /// Static manifests first. Gitee's release API is unauthenticated and rate
+    /// limited per IP; the repository's raw file is authoritative for the
+    /// newest published version, so the normal path makes no API call at all.
+    static let manifestURLs = [
+        URL(string: "https://gitee.com/tangzhanyuan/3106/raw/3106/update.json")!,
+    ]
 
     struct Offer: Identifiable {
         let id = UUID()
         let version: String
+        /// Release page — the human-facing fallback link.
         let url: URL
+        /// IPA asset from the manifest, when present.
+        var downloadURL: URL?
     }
 
     static var currentVersion: String {
@@ -30,24 +44,8 @@ enum AppUpdateChecker {
     /// Manual-check variant: same probe, but a version the user previously
     /// dismissed still surfaces (they asked, so tell them).
     static func checkIgnoringDismissal() async -> Offer? {
-        guard let offer = await check() else {
-            // check() suppresses dismissed versions; re-probe raw and
-            // compare versions directly.
-            var request = URLRequest(url: apiURL)
-            request.timeoutInterval = 15
-            request.setValue("3106", forHTTPHeaderField: "User-Agent")
-            request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-            guard
-                let (data, _) = try? await URLSession.shared.data(for: request),
-                let decoded = try? JSONDecoder().decode(GitHubRelease.self, from: data),
-                isNewer(normalize(decoded.tagName), than: currentVersion)
-            else { return nil }
-            return Offer(
-                version: normalize(decoded.tagName),
-                url: URL(string: decoded.htmlURL) ?? fallbackURL
-            )
-        }
-        return offer
+        guard let offer = await rawOffer() else { return nil }
+        return isNewer(offer.version, than: currentVersion) ? offer : nil
     }
 
     // MARK: - Outcomes with reasons (3.2.4)
@@ -85,11 +83,21 @@ enum AppUpdateChecker {
 
     /// Manual check with explicit outcome — the settings page uses this so
     /// a blocked probe shows WHY instead of a false "you are up to date".
+    /// The static manifest answers first; the GitHub API is only a fallback.
     static func checkWithOutcome() async -> CheckOutcome {
+        if let manifest = await fetchManifest() {
+            return isNewer(manifest.version, than: currentVersion)
+                ? .updateAvailable(manifest)
+                : .upToDate
+        }
+        return await apiOutcome()
+    }
+
+    private static func apiOutcome() async -> CheckOutcome {
         var request = URLRequest(url: apiURL)
         request.timeoutInterval = 15
         request.setValue("3106", forHTTPHeaderField: "User-Agent")
-        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
 
         let (data, response): (Data, URLResponse)
         do {
@@ -113,7 +121,7 @@ enum AppUpdateChecker {
         guard (200..<300).contains(http.statusCode) else {
             return .failure(.httpStatus(http.statusCode))
         }
-        guard let decoded = try? JSONDecoder().decode(GitHubRelease.self, from: data) else {
+        guard let decoded = try? JSONDecoder().decode(ReleasePayload.self, from: data) else {
             return .failure(.badResponse)
         }
         let remote = normalize(decoded.tagName)
@@ -121,7 +129,7 @@ enum AppUpdateChecker {
             return .failure(.badResponse)
         }
         if isNewer(remote, than: currentVersion) {
-            let url = URL(string: decoded.htmlURL) ?? fallbackURL
+            let url = decoded.pageURL ?? fallbackURL
             return .updateAvailable(Offer(version: remote, url: url))
         }
         return .upToDate
@@ -140,38 +148,101 @@ enum AppUpdateChecker {
     }
 
     static func check() async -> Offer? {
+        // No per-version suppression: the alert's second button is a plain
+        // Cancel, so a release keeps prompting on the next launch or
+        // foreground until it is installed.
+        guard let offer = await rawOffer(),
+              isNewer(offer.version, than: currentVersion) else { return nil }
+        return offer
+    }
+
+    /// Manifest first, GitHub API second. Returns the newest published offer
+    /// without comparing versions, so the silent and manual paths share it.
+    private static func rawOffer() async -> Offer? {
+        if let offer = await fetchManifest() { return offer }
+        return await apiOffer()
+    }
+
+    /// API-only variant; nil on any network or HTTP failure (silent path).
+    private static func apiOffer() async -> Offer? {
         var request = URLRequest(url: apiURL)
         request.timeoutInterval = 15
         request.setValue("3106", forHTTPHeaderField: "User-Agent")
-        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
             guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
                 return nil
             }
-            let decoded = try JSONDecoder().decode(GitHubRelease.self, from: data)
+            let decoded = try JSONDecoder().decode(ReleasePayload.self, from: data)
             let remote = normalize(decoded.tagName)
-            // No per-version suppression: the alert's second button is a
-            // plain Cancel, so a release keeps prompting on the next launch
-            // or foreground until it is installed.
-            guard !remote.isEmpty,
-                  isNewer(remote, than: currentVersion) else {
-                return nil
-            }
-            let url = URL(string: decoded.htmlURL) ?? fallbackURL
+            guard !remote.isEmpty else { return nil }
+            let url = decoded.pageURL ?? fallbackURL
             return Offer(version: remote, url: url)
         } catch {
             return nil
         }
     }
 
-    private struct GitHubRelease: Decodable {
+    private struct UpdateManifest: Decodable {
+        let version: String
+        let build: Int?
+        let page: String?
+        let ipa: String?
+    }
+
+    /// Static manifest probe. A parsed manifest is authoritative for "newest
+    /// published version": no API call, therefore no 403.
+    private static func fetchManifest() async -> Offer? {
+        // Minute-resolution cache buster: Gitee's raw endpoint caches for a
+        // few minutes, and a stale answer right after a release is the one
+        // case users notice.
+        let stamp = String(Int(Date().timeIntervalSince1970 / 60))
+        for base in manifestURLs {
+            var components = URLComponents(url: base, resolvingAgainstBaseURL: false)
+            components?.queryItems = [URLQueryItem(name: "t", value: stamp)]
+            guard let url = components?.url else { continue }
+            var request = URLRequest(url: url)
+            request.timeoutInterval = 10
+            request.setValue("3106", forHTTPHeaderField: "User-Agent")
+            request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
+            guard
+                let (data, response) = try? await URLSession.shared.data(for: request),
+                let http = response as? HTTPURLResponse,
+                (200..<300).contains(http.statusCode),
+                let manifest = try? JSONDecoder().decode(UpdateManifest.self, from: data)
+            else { continue }
+            let remote = normalize(manifest.version)
+            guard !remote.isEmpty else { continue }
+            let page = manifest.page.flatMap(URL.init(string:)) ?? fallbackURL
+            // Only accept the asset when it really is an IPA; a manifest typo
+            // should not turn "update" into a broken Safari download.
+            let download = manifest.ipa
+                .flatMap(URL.init(string:))
+                .flatMap { $0.pathExtension.lowercased() == "ipa" ? $0 : nil }
+            return Offer(version: remote, url: page, downloadURL: download)
+        }
+        return nil
+    }
+
+    /// Gitee release payload. `html_url` is optional because Gitee omits it;
+    /// when it is missing the page address is rebuilt from the tag name.
+    private struct ReleasePayload: Decodable {
         let tagName: String
-        let htmlURL: String
+        let htmlURL: String?
 
         enum CodingKeys: String, CodingKey {
             case tagName = "tag_name"
             case htmlURL = "html_url"
+        }
+
+        var pageURL: URL? {
+            if let htmlURL, !htmlURL.isEmpty, let url = URL(string: htmlURL) {
+                return url
+            }
+            let name = AppUpdateChecker.normalize(tagName)
+            guard !name.isEmpty else { return nil }
+            return URL(string: AppUpdateChecker.releasePageBase + "v" + name)
         }
     }
 

@@ -179,6 +179,11 @@ struct CleanerView: View {
 
     private var summarySection: some View {
         Section {
+                if records.contains(where: { $0.usage.isBudgetLimited }) {
+                    Text(language.text("cleaner.budget_limited_note"))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
             LabeledContent(language.text("cleaner.available")) {
                 Text(sizeText(totalAvailableBytes))
                     .monospacedDigit()
@@ -668,7 +673,7 @@ struct CleanerView: View {
                     // Unidentified containers are scanned too: they are real
                     // app data and the user asked to see everything. They are
                     // shown with a lock and cannot be selected for cleaning.
-                    shouldIncludeBundleID: { _ in true },
+                    shouldIncludeBundleID: { bundleID in CleanerSafetyPolicy.isThirdPartyCleanableBundle(bundleID) },
                     activateContainer: { application in
                         // Filesystem enumeration already knows the exact
                         // container; do not throw it away when MCM/LS fail.
@@ -801,7 +806,7 @@ struct CleanerView: View {
 
     private func cleanSelectedApps() {
         guard !isBusy else { return }
-        let selectedRecords = records.filter { selectedBundleIDs.contains($0.id) }
+        let selectedRecords = records.filter { selectedBundleIDs.contains($0.id) && CleanerSafetyPolicy.isThirdPartyCleanableBundle($0.app.bundleID) }
         guard !selectedRecords.isEmpty else { return }
         isCleaning = true
         cleaningProgressText = ""
@@ -811,6 +816,8 @@ struct CleanerView: View {
             var freedBytes: Int64 = 0
             var removedItems = 0
             var failedItems = 0
+            var skippedProtectedItems = 0
+            var skippedRunningApps = 0
             var unavailableApps = 0
             let totalSelected = selectedRecords.count
             var processedIndex = 0
@@ -851,12 +858,16 @@ struct CleanerView: View {
                 do {
                     let result = try LimitedCleanerService.clean(
                         containerURL: URL(fileURLWithPath: containerPath, isDirectory: true),
-                        rootValidator: { ContainerStore.isApplicationContainerPath($0.path) }
-                    )
+                        rootValidator: { ContainerStore.isApplicationContainerPath($0.path) },
+bundleID: record.app.bundleID,
+                        expectedTargetIdentities: record.usage.targetIdentities
+)
+                    skippedRunningApps += result.skippedRunningAppCount
                     updatedUsage[record.id] = result.after
                     freedBytes += result.freedBytes
                     removedItems += result.removedItemCount
                     failedItems += result.failedItemCount
+                    skippedProtectedItems += result.skippedProtectedItemCount
                     log(
                         "cleaner: cleaned \(record.app.bundleID) " +
                             "freed=\(result.freedBytes) removed=\(result.removedItemCount) " +
@@ -868,13 +879,25 @@ struct CleanerView: View {
                 }
             }
 
-            let resultMessage = language.text(
+            var resultMessage = language.text(
                 "cleaner.result_message",
                 sizeText(freedBytes),
                 Int64(removedItems),
                 Int64(failedItems + unavailableApps)
             )
-            let cleanedCount = selectedRecords.count - unavailableApps
+            if skippedProtectedItems > 0 {
+                resultMessage += "\n" + language.text(
+                    "cleaner.result_skipped",
+                    Int64(skippedProtectedItems)
+                )
+            }
+            if skippedRunningApps > 0 {
+                resultMessage += "\n" + language.text(
+                    "cleaner.result_skipped_running",
+                    Int64(skippedRunningApps)
+                )
+            }
+            let cleanedCount = selectedRecords.count - unavailableApps - skippedRunningApps
             let historyEntry = CleanerHistoryEntry(
                 cleanedAppCount: max(0, cleanedCount),
                 failedItemCount: failedItems + unavailableApps,
