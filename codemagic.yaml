@@ -11,11 +11,13 @@ workflows:
     scripts:
       - name: Run project policy tests
         script: |
+          set -euo pipefail
           bash Tests/run_policy_tests.sh
 
       - name: Build unsigned iOS app
         script: |
           set -euo pipefail
+
           xcodebuild \
             -project ThreeOneOSSix.xcodeproj \
             -scheme 3106 \
@@ -30,12 +32,28 @@ workflows:
       - name: Package unsigned IPA
         script: |
           set -euo pipefail
-          APP="$CM_BUILD_DIR/DerivedData/Build/Products/Release-iphoneos/3106.app"
-          test -d "$APP"
+
+          APP="$CM_BUILD_DIR/DerivedData/Build/Products/Release-iphoneos/Vexora Pro.app"
+
+          if [ ! -d "$APP" ]; then
+            echo "ERROR: Vexora Pro.app not found!"
+            echo "Available app files:"
+            ls -la "$CM_BUILD_DIR/DerivedData/Build/Products/Release-iphoneos/"
+            exit 1
+          fi
+
           mkdir -p "$CM_BUILD_DIR/ipa/Payload"
+
           cp -R "$APP" "$CM_BUILD_DIR/ipa/Payload/"
+
           cd "$CM_BUILD_DIR/ipa"
+
           zip -qry 3106-unsigned.ipa Payload
 
+          test -f 3106-unsigned.ipa
+
+          echo "IPA created successfully!"
+          ls -lh 3106-unsigned.ipa
+
     artifacts:
-      - ipa/*.ipa
+      - $CM_BUILD_DIR/ipa/*.ipa
