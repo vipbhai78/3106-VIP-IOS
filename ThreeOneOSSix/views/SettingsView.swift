@@ -33,10 +33,9 @@ struct SettingsView: View {
                 case .upToDate:
                     updateStatus = language.text("settings.update_latest")
                 case .failure(let reason):
-                    // A blocked API (403 / rate limit) must not leave the
-                    // user without an entry point: the releases page and the
-                    // static manifest stay reachable when the API does not.
-                    updateURL = AppUpdateChecker.fallbackURL
+                    // Keep update actions restricted to the owner-controlled VIP backend.
+                    // On a failed check, do not expose a GitHub/Gitee/static fallback URL.
+                    updateURL = nil
                     switch reason {
                     case .offline:
                         updateStatus = language.text("update.failure.offline")
